@@ -1,0 +1,6 @@
+{
+  "name": "mewo",
+  "description": "A monochrome Material Design 3 server connection status widget with an animated circular progress dial, signal arcs, and interactive state controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

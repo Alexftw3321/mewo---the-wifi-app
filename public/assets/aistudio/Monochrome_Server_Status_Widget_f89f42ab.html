@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Server Connection Status Widget</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Nunito geometric rounded sans-serif font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .outer-progress-ring {
+      transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .inner-segment {
+      transition: stroke 0.16s ease-out, filter 0.16s ease-out;
+    }
+
+    .inner-segment.instant-off {
+      transition: none !important;
+    }
+
+    .inner-segment.active {
+      stroke: #ffffff;
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+    }
+
+    @keyframes segmentGlow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.88; }
+    }
+
+    .state-online .inner-segment.active {
+      animation: segmentGlow 2.2s infinite ease-in-out;
+    }
+
+    .status-layer {
+      transition: opacity 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .status-hidden {
+      opacity: 0;
+      transform: scale(0.94);
+      pointer-events: none;
+    }
+
+    .status-visible {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .dial-wrapper {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .dial-wrapper:active {
+      transform: scale(0.975);
+    }
+
+    @keyframes dotBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.15; }
+    }
+
+    .dot-blink {
+      animation: dotBlink 1s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-6 sm:p-10 bg-black">
+
+  <!-- Top Mode Indicator Pill -->
+  <header class="w-full max-w-md flex items-center justify-center pt-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#171717] border border-[#333333] text-xs font-bold tracking-wider uppercase text-[#737373]">
+      <span id="liveDot" class="w-2 h-2 rounded-full bg-[#ffffff] dot-blink"></span>
+      <span id="modeBadge">Auto Loop Active</span>
+    </div>
+  </header>
+
+  <!-- Main Centered Circular Dial Widget -->
+  <main class="flex-1 flex flex-col items-center justify-center w-full my-4">
+    <div
+      id="dialInteractive"
+      role="button"
+      tabindex="0"
+      aria-label="Server Connection Status Dial. Click to cycle state."
+      title="Click dial to cycle Offline -> Connecting -> Online"
+      class="dial-wrapper relative w-[290px] h-[290px] sm:w-[340px] sm:h-[340px] flex items-center justify-center cursor-pointer focus:outline-none rounded-full"
+    >
+      <svg
+        id="statusSvg"
+        viewBox="0 0 320 320"
+        class="w-full h-full overflow-visible"
+      >
+        <circle
+          cx="160"
+          cy="160"
+          r="130"
+          fill="none"
+          stroke="#262626"
+          stroke-width="32"
+        />
+
+        <circle
+          id="outerProgress"
+          cx="160"
+          cy="160"
+          r="130"
+          fill="none"
+          stroke="#ffffff"
+          stroke-width="32"
+          stroke-linecap="round"
+          transform="rotate(-90 160 160)"
+          class="outer-progress-ring"
+        />
+
+        <path id="seg1" d="" fill="none" stroke="#262626" stroke-width="7.5" stroke-linecap="round" class="inner-segment" />
+        <path id="seg2" d="" fill="none" stroke="#262626" stroke-width="7.5" stroke-linecap="round" class="inner-segment" />
+        <path id="seg3" d="" fill="none" stroke="#262626" stroke-width="7.5" stroke-linecap="round" class="inner-segment" />
+      </svg>
+
+      <!-- Center Typography Layers -->
+      <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-8 pt-2">
+        <div id="textOffline" class="status-layer status-visible absolute flex flex-col items-center justify-center">
+          <h1 class="text-[34px] sm:text-[40px] font-black tracking-tight text-white leading-none">
+            Offline
+          </h1>
+          <p class="mt-2 text-[14px] sm:text-[16px] font-bold text-[#737373] tracking-wide">
+            Not connected
+          </p>
+        </div>
+
+        <div id="textConnecting" class="status-layer status-hidden absolute flex flex-col items-center justify-center">
+          <h1 class="text-[34px] sm:text-[40px] font-black tracking-tight text-white leading-none">
+            Wait
+          </h1>
+          <p class="mt-2 text-[14px] sm:text-[16px] font-bold text-[#737373] tracking-wide">
+            Connecting
+          </p>
+        </div>
+
+        <div id="textOnline" class="status-layer status-hidden absolute flex flex-col items-center justify-center">
+          <span class="text-[13px] sm:text-[15px] font-bold text-[#737373] tracking-wide mb-1">
+            Server
+          </span>
+          <h1 class="text-[34px] sm:text-[40px] font-black tracking-tight text-white leading-none">
+            Online
+          </h1>
+          <p class="mt-1.5 text-[14px] sm:text-[16px] font-bold text-[#737373] tracking-wide">
+            Connected
+          </p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Interactive Controls Footer -->
+  <footer class="w-full max-w-lg flex flex-col items-center gap-3 pb-2">
+    <div
+      role="group"
+      aria-label="Connection State Controls"
+      class="flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-[#171717] border border-[#333333]"
+    >
+      <button
+        type="button"
+        data-mode="auto"
+        class="ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 bg-[#ffffff] text-[#000000] shadow-sm cursor-pointer"
+      >
+        Auto Loop
+      </button>
+      <div class="w-[1px] h-5 bg-[#333333] mx-0.5 hidden sm:block"></div>
+      <button
+        type="button"
+        data-mode="offline"
+        class="ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 text-[#737373] hover:text-white cursor-pointer"
+      >
+        Offline
+      </button>
+      <button
+        type="button"
+        data-mode="connecting"
+        class="ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 text-[#737373] hover:text-white cursor-pointer"
+      >
+        Connecting
+      </button>
+      <button
+        type="button"
+        data-mode="online"
+        class="ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 text-[#737373] hover:text-white cursor-pointer"
+      >
+        Online
+      </button>
+    </div>
+    <p id="helperText" class="text-[11px] font-semibold text-[#737373] tracking-wide text-center">
+      Tap the circular dial to cycle connection states
+    </p>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const CX = 160;
+      const CY = 160;
+      const OUTER_RADIUS = 130;
+      const OUTER_CIRCUMFERENCE = 2 * Math.PI * OUTER_RADIUS;
+      const INNER_RADIUS = 96;
+
+      const outerProgress = document.getElementById('outerProgress');
+      const seg1 = document.getElementById('seg1');
+      const seg2 = document.getElementById('seg2');
+      const seg3 = document.getElementById('seg3');
+      const segments = [seg1, seg2, seg3];
+
+      const textOffline = document.getElementById('textOffline');
+      const textConnecting = document.getElementById('textConnecting');
+      const textOnline = document.getElementById('textOnline');
+
+      const dialInteractive = document.getElementById('dialInteractive');
+      const statusSvg = document.getElementById('statusSvg');
+      const liveDot = document.getElementById('liveDot');
+      const modeBadge = document.getElementById('modeBadge');
+      const controlButtons = document.querySelectorAll('.ctrl-btn');
+
+      outerProgress.style.strokeDasharray = `${OUTER_CIRCUMFERENCE} ${OUTER_CIRCUMFERENCE}`;
+      outerProgress.style.strokeDashoffset = `${OUTER_CIRCUMFERENCE}`;
+
+      function polarToCartesian(cx, cy, radius, angleInDegrees) {
+        const angleInRadians = (angleInDegrees * Math.PI) / 180.0;
+        return {
+          x: cx + radius * Math.cos(angleInRadians),
+          y: cy + radius * Math.sin(angleInRadians)
+        };
+      }
+
+      function describeArc(cx, cy, radius, startAngle, endAngle) {
+        const start = polarToCartesian(cx, cy, radius, startAngle);
+        const end = polarToCartesian(cx, cy, radius, endAngle);
+        const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
+        return [
+          'M', start.x.toFixed(2), start.y.toFixed(2),
+          'A', radius, radius, 0, largeArcFlag, 1, end.x.toFixed(2), end.y.toFixed(2)
+        ].join(' ');
+      }
+
+      seg1.setAttribute('d', describeArc(CX, CY, INNER_RADIUS, -133, -109));
+      seg2.setAttribute('d', describeArc(CX, CY, INNER_RADIUS, -101, -79));
+      seg3.setAttribute('d', describeArc(CX, CY, INNER_RADIUS, -71, -47));
+
+      let currentMode = 'auto';
+      let visualState = 'offline';
+      let activeTimers = [];
+      let activeIntervals = [];
+
+      function clearAllTimers() {
+        while (activeTimers.length > 0) clearTimeout(activeTimers.pop());
+        while (activeIntervals.length > 0) clearInterval(activeIntervals.pop());
+      }
+
+      function addTimeout(fn, delay) {
+        const id = setTimeout(fn, delay);
+        activeTimers.push(id);
+        return id;
+      }
+
+      function addInterval(fn, interval) {
+        const id = setInterval(fn, interval);
+        activeIntervals.push(id);
+        return id;
+      }
+
+      function setOuterProgress(percent) {
+        const clamped = Math.max(0, Math.min(100, percent));
+        const offset = OUTER_CIRCUMFERENCE * (1 - clamped / 100);
+        outerProgress.style.strokeDashoffset = `${offset}`;
+      }
+
+      function setInnerArcs(litIndices, instantOff = false) {
+        segments.forEach((seg, idx) => {
+          const arcNumber = idx + 1;
+          const isLit = litIndices.includes(arcNumber);
+
+          if (isLit) {
+            seg.classList.remove('instant-off');
+            seg.classList.add('active');
+            seg.setAttribute('stroke', '#ffffff');
+          } else {
+            if (instantOff) {
+              seg.classList.add('instant-off');
+            } else {
+              seg.classList.remove('instant-off');
+            }
+            seg.classList.remove('active');
+            seg.setAttribute('stroke', '#262626');
+          }
+        });
+      }
+
+      function setCenterTypography(state) {
+        textOffline.className = state === 'offline'
+          ? 'status-layer status-visible absolute flex flex-col items-center justify-center'
+          : 'status-layer status-hidden absolute flex flex-col items-center justify-center';
+
+        textConnecting.className = state === 'connecting'
+          ? 'status-layer status-visible absolute flex flex-col items-center justify-center'
+          : 'status-layer status-hidden absolute flex flex-col items-center justify-center';
+
+        textOnline.className = state === 'online'
+          ? 'status-layer status-visible absolute flex flex-col items-center justify-center'
+          : 'status-layer status-hidden absolute flex flex-col items-center justify-center';
+      }
+
+      function startConnectingArcSequence() {
+        const runSingleCycle = () => {
+          setInnerArcs([], true);
+          void seg1.getBoundingClientRect();
+          setInnerArcs([1], false);
+
+          addTimeout(() => setInnerArcs([1, 2], false), 250);
+          addTimeout(() => setInnerArcs([1, 2, 3], false), 500);
+        };
+
+        runSingleCycle();
+        addInterval(runSingleCycle, 880);
+      }
+
+      function enterOfflineState(shouldFlashDisconnect) {
+        const previousState = visualState;
+        visualState = 'offline';
+        statusSvg.classList.remove('state-online');
+        setCenterTypography('offline');
+        setOuterProgress(0);
+
+        const doFlash = typeof shouldFlashDisconnect === 'boolean'
+          ? shouldFlashDisconnect
+          : (previousState === 'connecting' || previousState === 'online');
+
+        if (doFlash) {
+          setInnerArcs([1, 2, 3], true);
+          addTimeout(() => setInnerArcs([], true), 150);
+          addTimeout(() => setInnerArcs([1, 2, 3], true), 300);
+          addTimeout(() => setInnerArcs([], true), 450);
+        } else {
+          setInnerArcs([], true);
+        }
+      }
+
+      function enterConnectingState() {
+        visualState = 'connecting';
+        statusSvg.classList.remove('state-online');
+        setCenterTypography('connecting');
+        setOuterProgress(75);
+        startConnectingArcSequence();
+      }
+
+      function enterOnlineState() {
+        visualState = 'online';
+        statusSvg.classList.add('state-online');
+        setCenterTypography('online');
+        setOuterProgress(100);
+
+        const onlineArcs = Math.random() < 0.5 ? [1, 2, 3] : [1, 2];
+        setInnerArcs(onlineArcs, false);
+      }
+
+      function startAutoLoop() {
+        clearAllTimers();
+
+        const runFullAutoCycle = () => {
+          enterOfflineState(false);
+
+          addTimeout(() => {
+            clearAllTimers();
+            enterConnectingState();
+
+            addTimeout(() => {
+              clearAllTimers();
+              enterOnlineState();
+
+              addTimeout(() => {
+                clearAllTimers();
+                enterOfflineState(true);
+
+                addTimeout(() => {
+                  clearAllTimers();
+                  runFullAutoCycle();
+                }, 1600);
+              }, 2600);
+            }, 3520);
+          }, 1100);
+        };
+
+        runFullAutoCycle();
+      }
+
+      function updateControlUI(mode) {
+        controlButtons.forEach((btn) => {
+          const btnMode = btn.getAttribute('data-mode');
+          if (btnMode === mode) {
+            btn.className = 'ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 bg-[#ffffff] text-[#000000] shadow-sm cursor-pointer';
+          } else {
+            btn.className = 'ctrl-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 text-[#737373] hover:text-white cursor-pointer';
+          }
+        });
+
+        if (mode === 'auto') {
+          liveDot.className = 'w-2 h-2 rounded-full bg-[#ffffff] dot-blink';
+          modeBadge.textContent = 'Auto Loop Active';
+        } else {
+          liveDot.className = 'w-2 h-2 rounded-full bg-[#ffffff]';
+          modeBadge.textContent = `${mode.charAt(0).toUpperCase() + mode.slice(1)} Mode`;
+        }
+      }
+
+      function setMode(newMode) {
+        const wasConnectedOrConnecting = visualState === 'connecting' || visualState === 'online';
+        currentMode = newMode;
+        clearAllTimers();
+        updateControlUI(newMode);
+
+        if (newMode === 'auto') {
+          startAutoLoop();
+        } else if (newMode === 'offline') {
+          enterOfflineState(wasConnectedOrConnecting);
+        } else if (newMode === 'connecting') {
+          enterConnectingState();
+        } else if (newMode === 'online') {
+          enterOnlineState();
+        }
+      }
+
+      controlButtons.forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const targetMode = btn.getAttribute('data-mode');
+          if (targetMode) setMode(targetMode);
+        });
+      });
+
+      dialInteractive.addEventListener('click', () => {
+        if (currentMode === 'auto') {
+          if (visualState === 'offline') {
+            setMode('connecting');
+          } else if (visualState === 'connecting') {
+            setMode('online');
+          } else {
+            setMode('offline');
+          }
+        } else {
+          const cycleOrder = ['offline', 'connecting', 'online'];
+          const currentIndex = cycleOrder.indexOf(currentMode);
+          const nextMode = cycleOrder[(currentIndex + 1) % cycleOrder.length];
+          setMode(nextMode);
+        }
+      });
+
+      dialInteractive.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          dialInteractive.click();
+        }
+      });
+
+      setMode('auto');
+    })();
+  </script>
+</body>
+</html>

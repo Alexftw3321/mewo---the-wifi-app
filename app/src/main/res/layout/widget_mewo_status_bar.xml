@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_bar_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_bar_label"
+        android:scaleType="fitXY" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/widget_bar_open_target"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_ripple_bg"
+            android:clickable="true"
+            android:contentDescription="@string/widget_bar_label"
+            android:focusable="true" />
+
+        <FrameLayout
+            android:id="@+id/widget_bar_mewo_target"
+            android:layout_width="104dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_ripple_bg"
+            android:clickable="true"
+            android:contentDescription="@string/widget_tap_to_meow"
+            android:focusable="true" />
+
+        <FrameLayout
+            android:id="@+id/widget_bar_refresh_target"
+            android:layout_width="52dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_ripple_bg"
+            android:clickable="true"
+            android:contentDescription="@string/action_ping_now"
+            android:focusable="true" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_counter_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_counter_label"
+        android:scaleType="fitXY" />
+
+    <FrameLayout
+        android:id="@+id/widget_counter_tap_target"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_ripple_bg"
+        android:clickable="true"
+        android:contentDescription="@string/widget_tap_to_meow"
+        android:focusable="true" />
+
+    <FrameLayout
+        android:id="@+id/widget_counter_open_target"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:background="@drawable/widget_ripple_bg"
+        android:clickable="true"
+        android:contentDescription="@string/app_name"
+        android:focusable="true" />
+</FrameLayout>
