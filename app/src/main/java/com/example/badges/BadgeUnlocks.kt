@@ -91,6 +91,24 @@ enum class MewoBadgeId(
         title = "Bongo Cat",
         requirement = "Play 25+ beats in Bongo Studio",
         rewardSummary = "Unlocks Home Mood Pill & Neko Disco beat"
+    ),
+    COLOR_COLLECTOR(
+        id = "color_collector",
+        title = "Prism Cat",
+        requirement = "Switch to any non-default accent color",
+        rewardSummary = "Unlocks Dial Paw Emblem"
+    ),
+    FISH_ANGLER(
+        id = "fish_angler",
+        title = "Pond Angler",
+        requirement = "Score 12+ in Fish Pond",
+        rewardSummary = "Unlocks Aurora Prism dial"
+    ),
+    MOUSE_HUNTER(
+        id = "mouse_hunter",
+        title = "Burrow Champ",
+        requirement = "Score 15+ in Mouse Pop",
+        rewardSummary = "Unlocks Neko Stars dial"
     )
 }
 
@@ -121,6 +139,11 @@ object BadgeUnlocks {
         if (settings.memoryBestStreak >= 5) earned.add(MewoBadgeId.MEMORY_GENIUS.id)
         if (settings.jumpBestScore >= 10) earned.add(MewoBadgeId.WHISKER_JUMPER.id)
         if (settings.bongoBeatsPlayed >= 25) earned.add(MewoBadgeId.DRUMMER_PAW.id)
+        if (settings.accentPreset != com.example.ui.theme.AccentColorPreset.PURE_WHITE) {
+            earned.add(MewoBadgeId.COLOR_COLLECTOR.id)
+        }
+        if (settings.fishBestScore >= 12) earned.add(MewoBadgeId.FISH_ANGLER.id)
+        if (settings.mouseBestScore >= 15) earned.add(MewoBadgeId.MOUSE_HUNTER.id)
         return earned
     }
 
@@ -147,12 +170,18 @@ object BadgeUnlocks {
         DialRingStyle.CLASSIC,
         DialRingStyle.SLIM,
         DialRingStyle.SOFT_HALO,
-        DialRingStyle.RADAR_SEGMENTS -> null
+        DialRingStyle.RADAR_SEGMENTS,
+        DialRingStyle.CAT_PAW_TICKS,
+        DialRingStyle.HEX_GRID,
+        DialRingStyle.SONAR_RIPPLE,
+        DialRingStyle.SOLAR_FLARE -> null
         DialRingStyle.ORBIT_DOTS -> MewoBadgeId.FIRST_PET
         DialRingStyle.DOUBLE_PULSE -> MewoBadgeId.SPEEDY_WIFI
         DialRingStyle.PAW_CROWN -> MewoBadgeId.CENTURY_CLUB
         DialRingStyle.COSMIC_NEBULA -> MewoBadgeId.NETWORK_EXPLORER
         DialRingStyle.HEARTBEAT_RING -> MewoBadgeId.MEMORY_GENIUS
+        DialRingStyle.AURORA_DOUBLE -> MewoBadgeId.FISH_ANGLER
+        DialRingStyle.NEKO_CONSTELLATION -> MewoBadgeId.MOUSE_HUNTER
     }
 
     fun isDialStyleUnlocked(style: DialRingStyle, unlockedIds: Set<String>): Boolean {
@@ -194,6 +223,10 @@ object BadgeUnlocks {
 
     fun isDialKittyHaloUnlocked(unlockedIds: Set<String>): Boolean {
         return MewoBadgeId.WHISKER_JUMPER.id in unlockedIds
+    }
+
+    fun isDialPawWatermarkUnlocked(unlockedIds: Set<String>): Boolean {
+        return MewoBadgeId.COLOR_COLLECTOR.id in unlockedIds
     }
 
     fun isRandomCatVoiceUnlocked(unlockedIds: Set<String>): Boolean {

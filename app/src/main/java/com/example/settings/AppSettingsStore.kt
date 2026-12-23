@@ -10,10 +10,15 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.badges.BadgeUnlocks
+import com.example.badges.MewoBadgeId
 import com.example.badges.PianoVoice
 import com.example.ui.theme.AccentColorPreset
+import com.example.ui.theme.AnimationSpeedMode
 import com.example.ui.theme.BackgroundStyle
+import com.example.ui.theme.CardShapeStyle
 import com.example.ui.theme.DialRingStyle
+import com.example.ui.theme.DialScalePreset
+import com.example.ui.theme.StatusLabelMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,13 +101,36 @@ class AppSettingsStore(context: Context) {
 
                     val storedBadges = parseBadgeSet(prefs[KEY_UNLOCKED_BADGES]) +
                         parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_BADGES, null))
+                    val storedSecrets = parseBadgeSet(prefs[KEY_UNLOCKED_SECRETS]) +
+                        parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_SECRETS, null))
 
                     val baseLoaded = AppSettings(
                         accentPreset = preset,
                         backgroundStyle = bgStyle,
+                        cardShapeStyle = CardShapeStyle.entries.firstOrNull {
+                            it.name == prefs[KEY_CARD_SHAPE_STYLE]
+                        } ?: CardShapeStyle.ROUNDED,
                         dialRingStyle = dialStyle,
+                        dialScalePreset = DialScalePreset.entries.firstOrNull {
+                            it.name == prefs[KEY_DIAL_SCALE_PRESET]
+                        } ?: DialScalePreset.STANDARD,
+                        animationSpeedMode = AnimationSpeedMode.entries.firstOrNull {
+                            it.name == prefs[KEY_ANIMATION_SPEED_MODE]
+                        } ?: AnimationSpeedMode.NORMAL,
+                        statusLabelMode = StatusLabelMode.entries.firstOrNull {
+                            it.name == prefs[KEY_STATUS_LABEL_MODE]
+                        } ?: StatusLabelMode.CLASSIC,
                         dialBreathingEnabled = prefs[KEY_DIAL_BREATHING] ?: false,
+                        dialCenterGlowEnabled = prefs[KEY_DIAL_CENTER_GLOW] ?: false,
+                        rainbowModeEnabled = prefs[KEY_RAINBOW_MODE] ?: false,
                         hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
+                        keepScreenOnEnabled = prefs[KEY_KEEP_SCREEN_ON] ?: false,
+                        autoPingOnResume = prefs[KEY_AUTO_PING_ON_RESUME] ?: true,
+                        lowDataMode = prefs[KEY_LOW_DATA_MODE] ?: false,
+                        showControllerHud = prefs[KEY_SHOW_CONTROLLER_HUD] ?: true,
+                        controllerPromptMode = ControllerPromptMode.entries.firstOrNull {
+                            it.name == prefs[KEY_CONTROLLER_PROMPT_MODE]
+                        } ?: ControllerPromptMode.AUTO,
                         catEarsEnabled = prefs[KEY_CAT_EARS_ENABLED]
                             ?: servicePrefs.getBoolean(PREF_CAT_EARS_ENABLED, false),
                         dialWhiskersEnabled = prefs[KEY_DIAL_WHISKERS]
@@ -111,10 +139,16 @@ class AppSettingsStore(context: Context) {
                             ?: servicePrefs.getBoolean(PREF_DIAL_STARLIGHT_AURA, false),
                         dialKittyHaloEnabled = prefs[KEY_DIAL_KITTY_HALO]
                             ?: servicePrefs.getBoolean(PREF_DIAL_KITTY_HALO, false),
+                        dialPawWatermarkEnabled = prefs[KEY_DIAL_PAW_WATERMARK]
+                            ?: servicePrefs.getBoolean(PREF_DIAL_PAW_WATERMARK, false),
                         showDialTelemetry = prefs[KEY_SHOW_DIAL_TELEMETRY] ?: false,
+                        showHomeGradeChip = prefs[KEY_SHOW_HOME_GRADE_CHIP] ?: false,
                         showHomeMoodBanner = prefs[KEY_SHOW_HOME_MOOD_BANNER] ?: false,
                         onlineChimeEnabled = prefs[KEY_ONLINE_CHIME] ?: false,
                         showMewoCounter = prefs[KEY_SHOW_MEWO_COUNTER] ?: true,
+                        showHomeResetButton = prefs[KEY_SHOW_HOME_RESET_BUTTON] ?: true,
+                        showMewoCornerButton = prefs[KEY_SHOW_MEWO_CORNER_BUTTON] ?: false,
+                        mewoTapStep = (prefs[KEY_MEWO_TAP_STEP] ?: 1).let { if (it in listOf(1, 5, 10)) it else 1 },
                         mewoSoundOnTapEnabled = prefs[KEY_MEWO_SOUND_ON_TAP] ?: false,
                         randomMewoVoicesEnabled = prefs[KEY_RANDOM_MEWO_VOICES] ?: false,
                         pingIntervalSeconds = prefs[KEY_PING_INTERVAL_SECONDS] ?: 5,
@@ -133,6 +167,14 @@ class AppSettingsStore(context: Context) {
                             prefs[KEY_JUMP_BEST_SCORE] ?: 0,
                             servicePrefs.getInt(PREF_JUMP_BEST_SCORE, 0)
                         ).coerceAtLeast(0),
+                        fishBestScore = maxOf(
+                            prefs[KEY_FISH_BEST_SCORE] ?: 0,
+                            servicePrefs.getInt(PREF_FISH_BEST_SCORE, 0)
+                        ).coerceAtLeast(0),
+                        mouseBestScore = maxOf(
+                            prefs[KEY_MOUSE_BEST_SCORE] ?: 0,
+                            servicePrefs.getInt(PREF_MOUSE_BEST_SCORE, 0)
+                        ).coerceAtLeast(0),
                         memoryBestStreak = maxOf(
                             prefs[KEY_MEMORY_BEST_STREAK] ?: 0,
                             servicePrefs.getInt(PREF_MEMORY_BEST_STREAK, 0)
@@ -149,13 +191,22 @@ class AppSettingsStore(context: Context) {
                         ).coerceAtLeast(0),
                         pianoVoice = pianoVoice,
                         unlockedBadgeIds = storedBadges,
+                        unlockedSecretIds = storedSecrets,
                         treatHappiness = treatHappiness,
                         treatNextDecayAtMs = treatNextDecay,
                         treatLowNotified = treatLowNotified,
                         treatEmptyNotified = treatNotified,
                         treatSleepStartMinutes = treatSleepStart,
                         treatSleepEndMinutes = treatSleepEnd,
-                        serviceStopped = stopped
+                        serviceStopped = stopped,
+                        devForceOffline = prefs[KEY_DEV_FORCE_OFFLINE]
+                            ?: servicePrefs.getBoolean(PREF_DEV_FORCE_OFFLINE, false),
+                        devFlakyMode = prefs[KEY_DEV_FLAKY_MODE]
+                            ?: servicePrefs.getBoolean(PREF_DEV_FLAKY_MODE, false),
+                        furryModeUnlocked = prefs[KEY_FURRY_MODE_UNLOCKED]
+                            ?: servicePrefs.getBoolean(PREF_FURRY_MODE_UNLOCKED, false),
+                        furryModeEnabled = prefs[KEY_FURRY_MODE_ENABLED]
+                            ?: servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false)
                     )
                     val mergedBadges = BadgeUnlocks.effectiveUnlockedBadgeIds(baseLoaded, peakWifiMbps = 0)
                     baseLoaded.copy(unlockedBadgeIds = mergedBadges)
@@ -176,6 +227,8 @@ class AppSettingsStore(context: Context) {
         val hasSleepPrefs = servicePrefs.contains(PREF_TREAT_SLEEP_START)
         val mergedBadges = loaded.unlockedBadgeIds +
             parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_BADGES, null))
+        val mergedSecrets = loaded.unlockedSecretIds +
+            parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_SECRETS, null))
         val updated = loaded.copy(
             accentPreset = if (servicePrefs.contains(PREF_ACCENT_PRESET)) {
                 readEnumPref(PREF_ACCENT_PRESET, AccentColorPreset.entries, loaded.accentPreset)
@@ -212,6 +265,11 @@ class AppSettingsStore(context: Context) {
             } else {
                 loaded.dialKittyHaloEnabled
             },
+            dialPawWatermarkEnabled = if (servicePrefs.contains(PREF_DIAL_PAW_WATERMARK)) {
+                servicePrefs.getBoolean(PREF_DIAL_PAW_WATERMARK, loaded.dialPawWatermarkEnabled)
+            } else {
+                loaded.dialPawWatermarkEnabled
+            },
             mewoCount = if (servicePrefs.contains(PREF_MEWO_COUNT)) {
                 servicePrefs.getInt(PREF_MEWO_COUNT, loaded.mewoCount).coerceAtLeast(0)
             } else {
@@ -224,6 +282,14 @@ class AppSettingsStore(context: Context) {
             jumpBestScore = maxOf(
                 loaded.jumpBestScore,
                 servicePrefs.getInt(PREF_JUMP_BEST_SCORE, 0)
+            ).coerceAtLeast(0),
+            fishBestScore = maxOf(
+                loaded.fishBestScore,
+                servicePrefs.getInt(PREF_FISH_BEST_SCORE, 0)
+            ).coerceAtLeast(0),
+            mouseBestScore = maxOf(
+                loaded.mouseBestScore,
+                servicePrefs.getInt(PREF_MOUSE_BEST_SCORE, 0)
             ).coerceAtLeast(0),
             memoryBestStreak = maxOf(
                 loaded.memoryBestStreak,
@@ -279,7 +345,28 @@ class AppSettingsStore(context: Context) {
             } else {
                 loaded.serviceStopped
             },
-            unlockedBadgeIds = mergedBadges
+            devForceOffline = if (servicePrefs.contains(PREF_DEV_FORCE_OFFLINE)) {
+                servicePrefs.getBoolean(PREF_DEV_FORCE_OFFLINE, loaded.devForceOffline)
+            } else {
+                loaded.devForceOffline
+            },
+            devFlakyMode = if (servicePrefs.contains(PREF_DEV_FLAKY_MODE)) {
+                servicePrefs.getBoolean(PREF_DEV_FLAKY_MODE, loaded.devFlakyMode)
+            } else {
+                loaded.devFlakyMode
+            },
+            furryModeUnlocked = if (servicePrefs.contains(PREF_FURRY_MODE_UNLOCKED)) {
+                servicePrefs.getBoolean(PREF_FURRY_MODE_UNLOCKED, loaded.furryModeUnlocked)
+            } else {
+                loaded.furryModeUnlocked
+            },
+            furryModeEnabled = if (servicePrefs.contains(PREF_FURRY_MODE_ENABLED)) {
+                servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, loaded.furryModeEnabled)
+            } else {
+                loaded.furryModeEnabled
+            },
+            unlockedBadgeIds = mergedBadges,
+            unlockedSecretIds = mergedSecrets
         )
         return updated.copy(
             unlockedBadgeIds = BadgeUnlocks.effectiveUnlockedBadgeIds(updated, peakWifiMbps = 0)
@@ -295,22 +382,30 @@ class AppSettingsStore(context: Context) {
             dialWhiskersEnabled = servicePrefs.getBoolean(PREF_DIAL_WHISKERS, false),
             dialStarlightAuraEnabled = servicePrefs.getBoolean(PREF_DIAL_STARLIGHT_AURA, false),
             dialKittyHaloEnabled = servicePrefs.getBoolean(PREF_DIAL_KITTY_HALO, false),
+            dialPawWatermarkEnabled = servicePrefs.getBoolean(PREF_DIAL_PAW_WATERMARK, false),
             mewoCount = servicePrefs.getInt(PREF_MEWO_COUNT, 0).coerceAtLeast(0),
             laserBestScore = servicePrefs.getInt(PREF_LASER_BEST_SCORE, 0).coerceAtLeast(0),
             jumpBestScore = servicePrefs.getInt(PREF_JUMP_BEST_SCORE, 0).coerceAtLeast(0),
+            fishBestScore = servicePrefs.getInt(PREF_FISH_BEST_SCORE, 0).coerceAtLeast(0),
+            mouseBestScore = servicePrefs.getInt(PREF_MOUSE_BEST_SCORE, 0).coerceAtLeast(0),
             memoryBestStreak = servicePrefs.getInt(PREF_MEMORY_BEST_STREAK, 0).coerceAtLeast(0),
             bongoBeatsPlayed = servicePrefs.getInt(PREF_BONGO_BEATS_PLAYED, 0).coerceAtLeast(0),
             networkToolsUsed = servicePrefs.getBoolean(PREF_NETWORK_TOOLS_USED, false),
             pianoNotesPlayed = servicePrefs.getInt(PREF_PIANO_NOTES_PLAYED, 0).coerceAtLeast(0),
             pianoVoice = readEnumPref(PREF_PIANO_VOICE, PianoVoice.entries, PianoVoice.BELL_CHIME),
             unlockedBadgeIds = parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_BADGES, null)),
+            unlockedSecretIds = parseBadgeSet(servicePrefs.getString(PREF_UNLOCKED_SECRETS, null)),
             treatHappiness = servicePrefs.getInt(PREF_TREAT_HAPPINESS, 65).coerceIn(0, 100),
             treatNextDecayAtMs = servicePrefs.getLong(PREF_TREAT_NEXT_DECAY_AT, 0L).coerceAtLeast(0L),
             treatLowNotified = servicePrefs.getBoolean(PREF_TREAT_LOW_NOTIFIED, false),
             treatEmptyNotified = servicePrefs.getBoolean(PREF_TREAT_EMPTY_NOTIFIED, false),
             treatSleepStartMinutes = servicePrefs.getInt(PREF_TREAT_SLEEP_START, DEFAULT_SLEEP_START_MINUTES).coerceIn(0, 1439),
             treatSleepEndMinutes = servicePrefs.getInt(PREF_TREAT_SLEEP_END, DEFAULT_SLEEP_END_MINUTES).coerceIn(0, 1439),
-            serviceStopped = servicePrefs.getBoolean(PREF_SERVICE_STOPPED, false)
+            serviceStopped = servicePrefs.getBoolean(PREF_SERVICE_STOPPED, false),
+            devForceOffline = servicePrefs.getBoolean(PREF_DEV_FORCE_OFFLINE, false),
+            devFlakyMode = servicePrefs.getBoolean(PREF_DEV_FLAKY_MODE, false),
+            furryModeUnlocked = servicePrefs.getBoolean(PREF_FURRY_MODE_UNLOCKED, false),
+            furryModeEnabled = servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false)
         )
         return base.copy(
             unlockedBadgeIds = BadgeUnlocks.effectiveUnlockedBadgeIds(base, peakWifiMbps = 0)
@@ -336,15 +431,19 @@ class AppSettingsStore(context: Context) {
             .putBoolean(PREF_DIAL_WHISKERS, settings.dialWhiskersEnabled)
             .putBoolean(PREF_DIAL_STARLIGHT_AURA, settings.dialStarlightAuraEnabled)
             .putBoolean(PREF_DIAL_KITTY_HALO, settings.dialKittyHaloEnabled)
+            .putBoolean(PREF_DIAL_PAW_WATERMARK, settings.dialPawWatermarkEnabled)
             .putInt(PREF_MEWO_COUNT, settings.mewoCount)
             .putInt(PREF_LASER_BEST_SCORE, settings.laserBestScore)
             .putInt(PREF_JUMP_BEST_SCORE, settings.jumpBestScore)
+            .putInt(PREF_FISH_BEST_SCORE, settings.fishBestScore)
+            .putInt(PREF_MOUSE_BEST_SCORE, settings.mouseBestScore)
             .putInt(PREF_MEMORY_BEST_STREAK, settings.memoryBestStreak)
             .putInt(PREF_BONGO_BEATS_PLAYED, settings.bongoBeatsPlayed)
             .putBoolean(PREF_NETWORK_TOOLS_USED, settings.networkToolsUsed)
             .putInt(PREF_PIANO_NOTES_PLAYED, settings.pianoNotesPlayed)
             .putString(PREF_PIANO_VOICE, settings.pianoVoice.name)
             .putString(PREF_UNLOCKED_BADGES, settings.unlockedBadgeIds.sorted().joinToString(","))
+            .putString(PREF_UNLOCKED_SECRETS, settings.unlockedSecretIds.sorted().joinToString(","))
             .putInt(PREF_TREAT_HAPPINESS, settings.treatHappiness)
             .putLong(PREF_TREAT_NEXT_DECAY_AT, settings.treatNextDecayAtMs)
             .putBoolean(PREF_TREAT_LOW_NOTIFIED, settings.treatLowNotified)
@@ -352,18 +451,30 @@ class AppSettingsStore(context: Context) {
             .putInt(PREF_TREAT_SLEEP_START, settings.treatSleepStartMinutes)
             .putInt(PREF_TREAT_SLEEP_END, settings.treatSleepEndMinutes)
             .putBoolean(PREF_SERVICE_STOPPED, settings.serviceStopped)
+            .putBoolean(PREF_DEV_FORCE_OFFLINE, settings.devForceOffline)
+            .putBoolean(PREF_DEV_FLAKY_MODE, settings.devFlakyMode)
+            .putBoolean(PREF_FURRY_MODE_UNLOCKED, settings.furryModeUnlocked)
+            .putBoolean(PREF_FURRY_MODE_ENABLED, settings.furryModeEnabled)
             .apply()
     }
 
     fun setAccentPreset(preset: AccentColorPreset) {
-        synchronized(this) {
-            servicePrefs.edit().putString(PREF_ACCENT_PRESET, preset.name).apply()
-            _settings.value = _settings.value.copy(accentPreset = preset)
+        val encoded = synchronized(this) {
+            val temp = _settings.value.copy(accentPreset = preset)
+            val mergedBadges = BadgeUnlocks.effectiveUnlockedBadgeIds(temp, peakWifiMbps = 0)
+            val encodedBadges = mergedBadges.sorted().joinToString(",")
+            servicePrefs.edit()
+                .putString(PREF_ACCENT_PRESET, preset.name)
+                .putString(PREF_UNLOCKED_BADGES, encodedBadges)
+                .apply()
+            _settings.value = temp.copy(unlockedBadgeIds = mergedBadges)
+            encodedBadges
         }
         com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
         scope.launch {
             appContext.mewoDataStore.edit { prefs ->
                 prefs[KEY_ACCENT_PRESET] = preset.name
+                prefs[KEY_UNLOCKED_BADGES] = encoded
             }
         }
     }
@@ -412,6 +523,39 @@ class AppSettingsStore(context: Context) {
         scope.launch {
             appContext.mewoDataStore.edit { prefs ->
                 prefs[KEY_HAPTICS_ENABLED] = enabled
+            }
+        }
+    }
+
+    fun setKeepScreenOnEnabled(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(keepScreenOnEnabled = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_KEEP_SCREEN_ON] = enabled
+            }
+        }
+    }
+
+    fun setShowControllerHud(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(showControllerHud = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_SHOW_CONTROLLER_HUD] = enabled
+            }
+        }
+    }
+
+    fun setControllerPromptMode(mode: ControllerPromptMode) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(controllerPromptMode = mode)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_CONTROLLER_PROMPT_MODE] = mode.name
             }
         }
     }
@@ -468,6 +612,19 @@ class AppSettingsStore(context: Context) {
         }
     }
 
+    fun setDialPawWatermarkEnabled(enabled: Boolean) {
+        synchronized(this) {
+            servicePrefs.edit().putBoolean(PREF_DIAL_PAW_WATERMARK, enabled).apply()
+            _settings.value = _settings.value.copy(dialPawWatermarkEnabled = enabled)
+        }
+        com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DIAL_PAW_WATERMARK] = enabled
+            }
+        }
+    }
+
     fun setShowDialTelemetry(enabled: Boolean) {
         synchronized(this) {
             _settings.value = _settings.value.copy(showDialTelemetry = enabled)
@@ -508,6 +665,200 @@ class AppSettingsStore(context: Context) {
         scope.launch {
             appContext.mewoDataStore.edit { prefs ->
                 prefs[KEY_SHOW_MEWO_COUNTER] = enabled
+            }
+        }
+    }
+
+    fun setShowMewoCornerButton(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(showMewoCornerButton = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_SHOW_MEWO_CORNER_BUTTON] = enabled
+            }
+        }
+    }
+
+    fun setCardShapeStyle(style: CardShapeStyle) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(cardShapeStyle = style)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_CARD_SHAPE_STYLE] = style.name
+            }
+        }
+    }
+
+    fun setDialScalePreset(preset: DialScalePreset) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(dialScalePreset = preset)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DIAL_SCALE_PRESET] = preset.name
+            }
+        }
+    }
+
+    fun setAnimationSpeedMode(mode: AnimationSpeedMode) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(animationSpeedMode = mode)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_ANIMATION_SPEED_MODE] = mode.name
+            }
+        }
+    }
+
+    fun setStatusLabelMode(mode: StatusLabelMode) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(statusLabelMode = mode)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_STATUS_LABEL_MODE] = mode.name
+            }
+        }
+    }
+
+    fun setDialCenterGlowEnabled(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(dialCenterGlowEnabled = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DIAL_CENTER_GLOW] = enabled
+            }
+        }
+    }
+
+    fun setRainbowModeEnabled(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(rainbowModeEnabled = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_RAINBOW_MODE] = enabled
+            }
+        }
+    }
+
+    fun setAutoPingOnResume(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(autoPingOnResume = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_AUTO_PING_ON_RESUME] = enabled
+            }
+        }
+    }
+
+    fun setLowDataMode(enabled: Boolean) {
+        synchronized(this) {
+            val nextInterval = if (enabled && _settings.value.pingIntervalSeconds < 15) 15 else _settings.value.pingIntervalSeconds
+            _settings.value = _settings.value.copy(lowDataMode = enabled, pingIntervalSeconds = nextInterval)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_LOW_DATA_MODE] = enabled
+                if (enabled) {
+                    val cur = prefs[KEY_PING_INTERVAL_SECONDS] ?: 5
+                    if (cur < 15) prefs[KEY_PING_INTERVAL_SECONDS] = 15
+                }
+            }
+        }
+    }
+
+    fun setShowHomeGradeChip(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(showHomeGradeChip = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_SHOW_HOME_GRADE_CHIP] = enabled
+            }
+        }
+    }
+
+    fun setShowHomeResetButton(enabled: Boolean) {
+        synchronized(this) {
+            _settings.value = _settings.value.copy(showHomeResetButton = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_SHOW_HOME_RESET_BUTTON] = enabled
+            }
+        }
+    }
+
+    fun setMewoTapStep(step: Int) {
+        val safeStep = if (step in listOf(1, 5, 10)) step else 1
+        synchronized(this) {
+            _settings.value = _settings.value.copy(mewoTapStep = safeStep)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_MEWO_TAP_STEP] = safeStep
+            }
+        }
+    }
+
+    fun unlockSecret(secretId: String) {
+        val encoded = synchronized(this) {
+            val updated = _settings.value.unlockedSecretIds + secretId
+            if (updated == _settings.value.unlockedSecretIds) return
+            val encodedSecrets = updated.sorted().joinToString(",")
+            servicePrefs.edit().putString(PREF_UNLOCKED_SECRETS, encodedSecrets).apply()
+            _settings.value = _settings.value.copy(unlockedSecretIds = updated)
+            encodedSecrets
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_UNLOCKED_SECRETS] = encoded
+            }
+        }
+    }
+
+    fun applyImportedSettings(imported: AppSettings) {
+        synchronized(this) {
+            mirrorQuickPrefs(imported)
+            _settings.value = imported
+        }
+        com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_ACCENT_PRESET] = imported.accentPreset.name
+                prefs[KEY_BACKGROUND_STYLE] = imported.backgroundStyle.name
+                prefs[KEY_CARD_SHAPE_STYLE] = imported.cardShapeStyle.name
+                prefs[KEY_DIAL_RING_STYLE] = imported.dialRingStyle.name
+                prefs[KEY_DIAL_SCALE_PRESET] = imported.dialScalePreset.name
+                prefs[KEY_ANIMATION_SPEED_MODE] = imported.animationSpeedMode.name
+                prefs[KEY_STATUS_LABEL_MODE] = imported.statusLabelMode.name
+                prefs[KEY_DIAL_BREATHING] = imported.dialBreathingEnabled
+                prefs[KEY_DIAL_CENTER_GLOW] = imported.dialCenterGlowEnabled
+                prefs[KEY_RAINBOW_MODE] = imported.rainbowModeEnabled
+                prefs[KEY_HAPTICS_ENABLED] = imported.hapticsEnabled
+                prefs[KEY_KEEP_SCREEN_ON] = imported.keepScreenOnEnabled
+                prefs[KEY_AUTO_PING_ON_RESUME] = imported.autoPingOnResume
+                prefs[KEY_LOW_DATA_MODE] = imported.lowDataMode
+                prefs[KEY_CAT_EARS_ENABLED] = imported.catEarsEnabled
+                prefs[KEY_SHOW_DIAL_TELEMETRY] = imported.showDialTelemetry
+                prefs[KEY_SHOW_HOME_GRADE_CHIP] = imported.showHomeGradeChip
+                prefs[KEY_SHOW_MEWO_COUNTER] = imported.showMewoCounter
+                prefs[KEY_SHOW_HOME_RESET_BUTTON] = imported.showHomeResetButton
+                prefs[KEY_SHOW_MEWO_CORNER_BUTTON] = imported.showMewoCornerButton
+                prefs[KEY_MEWO_TAP_STEP] = imported.mewoTapStep
+                prefs[KEY_MEWO_SOUND_ON_TAP] = imported.mewoSoundOnTapEnabled
+                prefs[KEY_PING_INTERVAL_SECONDS] = imported.pingIntervalSeconds
+                prefs[KEY_PING_TIMEOUT_MS] = imported.pingTimeoutMs
+                prefs[KEY_PING_TARGET] = imported.pingTarget.name
+                prefs[KEY_ALLOW_VPN_FALLBACK] = imported.allowVpnFallback
+                prefs[KEY_SHOW_CONTROLLER_HUD] = imported.showControllerHud
+                prefs[KEY_CONTROLLER_PROMPT_MODE] = imported.controllerPromptMode.name
             }
         }
     }
@@ -740,6 +1091,52 @@ class AppSettingsStore(context: Context) {
         }
     }
 
+    fun updateFishBestScoreIfHigher(score: Int) {
+        val (best, encoded) = synchronized(this) {
+            val current = _settings.value
+            val updatedBest = maxOf(current.fishBestScore, score).coerceAtLeast(0)
+            if (updatedBest <= current.fishBestScore) return
+            val temp = current.copy(fishBestScore = updatedBest)
+            val mergedBadges = BadgeUnlocks.effectiveUnlockedBadgeIds(temp, peakWifiMbps = 0)
+            val encodedBadges = mergedBadges.sorted().joinToString(",")
+            servicePrefs.edit()
+                .putInt(PREF_FISH_BEST_SCORE, updatedBest)
+                .putString(PREF_UNLOCKED_BADGES, encodedBadges)
+                .apply()
+            _settings.value = temp.copy(unlockedBadgeIds = mergedBadges)
+            updatedBest to encodedBadges
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_FISH_BEST_SCORE] = best
+                prefs[KEY_UNLOCKED_BADGES] = encoded
+            }
+        }
+    }
+
+    fun updateMouseBestScoreIfHigher(score: Int) {
+        val (best, encoded) = synchronized(this) {
+            val current = _settings.value
+            val updatedBest = maxOf(current.mouseBestScore, score).coerceAtLeast(0)
+            if (updatedBest <= current.mouseBestScore) return
+            val temp = current.copy(mouseBestScore = updatedBest)
+            val mergedBadges = BadgeUnlocks.effectiveUnlockedBadgeIds(temp, peakWifiMbps = 0)
+            val encodedBadges = mergedBadges.sorted().joinToString(",")
+            servicePrefs.edit()
+                .putInt(PREF_MOUSE_BEST_SCORE, updatedBest)
+                .putString(PREF_UNLOCKED_BADGES, encodedBadges)
+                .apply()
+            _settings.value = temp.copy(unlockedBadgeIds = mergedBadges)
+            updatedBest to encodedBadges
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_MOUSE_BEST_SCORE] = best
+                prefs[KEY_UNLOCKED_BADGES] = encoded
+            }
+        }
+    }
+
     fun updateMemoryBestStreakIfHigher(streak: Int) {
         val (best, encoded) = synchronized(this) {
             val current = _settings.value
@@ -886,6 +1283,272 @@ class AppSettingsStore(context: Context) {
         }
     }
 
+    fun setDevForceOffline(enabled: Boolean) {
+        synchronized(this) {
+            servicePrefs.edit().putBoolean(PREF_DEV_FORCE_OFFLINE, enabled).apply()
+            _settings.value = _settings.value.copy(devForceOffline = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DEV_FORCE_OFFLINE] = enabled
+            }
+        }
+    }
+
+    fun setDevFlakyMode(enabled: Boolean) {
+        synchronized(this) {
+            servicePrefs.edit().putBoolean(PREF_DEV_FLAKY_MODE, enabled).apply()
+            _settings.value = _settings.value.copy(devFlakyMode = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DEV_FLAKY_MODE] = enabled
+            }
+        }
+    }
+
+    fun clearDevOverridesAndRestoreSafeMonitorDefaults() {
+        synchronized(this) {
+            val current = _settings.value
+            val safeInterval = if (current.pingIntervalSeconds < 3 || current.pingIntervalSeconds > 60) {
+                5
+            } else {
+                current.pingIntervalSeconds
+            }
+            val safeTimeout = if (current.pingTimeoutMs < 1500) {
+                4000
+            } else {
+                current.pingTimeoutMs
+            }
+            servicePrefs.edit()
+                .putBoolean(PREF_DEV_FORCE_OFFLINE, false)
+                .putBoolean(PREF_DEV_FLAKY_MODE, false)
+                .apply()
+            _settings.value = current.copy(
+                devForceOffline = false,
+                devFlakyMode = false,
+                pingIntervalSeconds = safeInterval,
+                pingTimeoutMs = safeTimeout
+            )
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DEV_FORCE_OFFLINE] = false
+                prefs[KEY_DEV_FLAKY_MODE] = false
+                val curInterval = prefs[KEY_PING_INTERVAL_SECONDS] ?: 5
+                if (curInterval < 3 || curInterval > 60) {
+                    prefs[KEY_PING_INTERVAL_SECONDS] = 5
+                }
+                val curTimeout = prefs[KEY_PING_TIMEOUT_MS] ?: 4000
+                if (curTimeout < 1500) {
+                    prefs[KEY_PING_TIMEOUT_MS] = 4000
+                }
+            }
+        }
+    }
+
+    fun devUnlockAllBadges() {
+        val allIds = MewoBadgeId.entries.map { it.id }.toSet()
+        val encoded = synchronized(this) {
+            val encodedBadges = allIds.sorted().joinToString(",")
+            servicePrefs.edit().putString(PREF_UNLOCKED_BADGES, encodedBadges).apply()
+            _settings.value = _settings.value.copy(unlockedBadgeIds = allIds)
+            encodedBadges
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_UNLOCKED_BADGES] = encoded
+            }
+        }
+    }
+
+    fun setFurryModeEnabled(enabled: Boolean) {
+        val effectiveEnabled = synchronized(this) {
+            if (!_settings.value.furryModeUnlocked && enabled) {
+                false
+            } else {
+                servicePrefs.edit().putBoolean(PREF_FURRY_MODE_ENABLED, enabled).apply()
+                _settings.value = _settings.value.copy(furryModeEnabled = enabled)
+                enabled
+            }
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_FURRY_MODE_ENABLED] = effectiveEnabled
+            }
+        }
+    }
+
+    fun unlockSectorFurryMode() {
+        synchronized(this) {
+            val updated = _settings.value.copy(
+                furryModeUnlocked = true,
+                furryModeEnabled = true,
+                catEarsEnabled = true,
+                dialWhiskersEnabled = true,
+                dialStarlightAuraEnabled = true,
+                dialKittyHaloEnabled = true,
+                dialPawWatermarkEnabled = true,
+                dialCenterGlowEnabled = true,
+                statusLabelMode = StatusLabelMode.CAT
+            )
+            mirrorQuickPrefs(updated)
+            _settings.value = updated
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_FURRY_MODE_UNLOCKED] = true
+                prefs[KEY_FURRY_MODE_ENABLED] = true
+                prefs[KEY_CAT_EARS_ENABLED] = true
+                prefs[KEY_DIAL_WHISKERS] = true
+                prefs[KEY_DIAL_STARLIGHT_AURA] = true
+                prefs[KEY_DIAL_KITTY_HALO] = true
+                prefs[KEY_DIAL_PAW_WATERMARK] = true
+                prefs[KEY_DIAL_CENTER_GLOW] = true
+                prefs[KEY_STATUS_LABEL_MODE] = StatusLabelMode.CAT.name
+            }
+        }
+    }
+
+    fun applyMaxFloofPreset() {
+        val didApply = synchronized(this) {
+            if (!_settings.value.furryModeUnlocked) {
+                false
+            } else {
+                val updated = _settings.value.copy(
+                    furryModeEnabled = true,
+                    accentPreset = AccentColorPreset.SAKURA_CORAL,
+                    dialRingStyle = DialRingStyle.PAW_CROWN,
+                    catEarsEnabled = true,
+                    dialWhiskersEnabled = true,
+                    dialStarlightAuraEnabled = true,
+                    dialKittyHaloEnabled = true,
+                    dialPawWatermarkEnabled = true,
+                    dialCenterGlowEnabled = true,
+                    dialBreathingEnabled = true,
+                    showHomeMoodBanner = true,
+                    mewoSoundOnTapEnabled = true,
+                    randomMewoVoicesEnabled = true,
+                    statusLabelMode = StatusLabelMode.CAT
+                )
+                mirrorQuickPrefs(updated)
+                _settings.value = updated
+                true
+            }
+        }
+        if (!didApply) return
+        com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_FURRY_MODE_ENABLED] = true
+                prefs[KEY_ACCENT_PRESET] = AccentColorPreset.SAKURA_CORAL.name
+                prefs[KEY_DIAL_RING_STYLE] = DialRingStyle.PAW_CROWN.name
+                prefs[KEY_CAT_EARS_ENABLED] = true
+                prefs[KEY_DIAL_WHISKERS] = true
+                prefs[KEY_DIAL_STARLIGHT_AURA] = true
+                prefs[KEY_DIAL_KITTY_HALO] = true
+                prefs[KEY_DIAL_PAW_WATERMARK] = true
+                prefs[KEY_DIAL_CENTER_GLOW] = true
+                prefs[KEY_DIAL_BREATHING] = true
+                prefs[KEY_SHOW_HOME_MOOD_BANNER] = true
+                prefs[KEY_MEWO_SOUND_ON_TAP] = true
+                prefs[KEY_RANDOM_MEWO_VOICES] = true
+                prefs[KEY_STATUS_LABEL_MODE] = StatusLabelMode.CAT.name
+            }
+        }
+    }
+
+    fun devUnlockEverything() {
+        val allBadgeIds = MewoBadgeId.entries.map { it.id }.toSet()
+        val allSecretIds = MewoSecretId.entries.map { it.id }.toSet()
+        val (encodedBadges, encodedSecrets) = synchronized(this) {
+            val badgesStr = allBadgeIds.sorted().joinToString(",")
+            val secretsStr = allSecretIds.sorted().joinToString(",")
+            val updated = _settings.value.copy(
+                unlockedBadgeIds = allBadgeIds,
+                unlockedSecretIds = allSecretIds
+            )
+            mirrorQuickPrefs(updated)
+            _settings.value = updated
+            badgesStr to secretsStr
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_UNLOCKED_BADGES] = encodedBadges
+                prefs[KEY_UNLOCKED_SECRETS] = encodedSecrets
+            }
+        }
+    }
+
+    fun devWipeBadgesAndScores() {
+        synchronized(this) {
+            val cleared = _settings.value.copy(
+                dialRingStyle = DialRingStyle.CLASSIC,
+                dialWhiskersEnabled = false,
+                dialStarlightAuraEnabled = false,
+                dialKittyHaloEnabled = false,
+                dialPawWatermarkEnabled = false,
+                showHomeMoodBanner = false,
+                onlineChimeEnabled = false,
+                randomMewoVoicesEnabled = false,
+                mewoCount = 0,
+                laserBestScore = 0,
+                turboLaserEnabled = false,
+                jumpBestScore = 0,
+                fishBestScore = 0,
+                mouseBestScore = 0,
+                memoryBestStreak = 0,
+                bongoBeatsPlayed = 0,
+                networkToolsUsed = false,
+                pianoNotesPlayed = 0,
+                pianoVoice = PianoVoice.BELL_CHIME,
+                unlockedBadgeIds = emptySet()
+            )
+            mirrorQuickPrefs(cleared)
+            _settings.value = cleared
+        }
+        com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_DIAL_RING_STYLE] = DialRingStyle.CLASSIC.name
+                prefs[KEY_DIAL_WHISKERS] = false
+                prefs[KEY_DIAL_STARLIGHT_AURA] = false
+                prefs[KEY_DIAL_KITTY_HALO] = false
+                prefs[KEY_DIAL_PAW_WATERMARK] = false
+                prefs[KEY_SHOW_HOME_MOOD_BANNER] = false
+                prefs[KEY_ONLINE_CHIME] = false
+                prefs[KEY_RANDOM_MEWO_VOICES] = false
+                prefs[KEY_MEWO_COUNT] = 0
+                prefs[KEY_LASER_BEST_SCORE] = 0
+                prefs[KEY_TURBO_LASER] = false
+                prefs[KEY_JUMP_BEST_SCORE] = 0
+                prefs[KEY_FISH_BEST_SCORE] = 0
+                prefs[KEY_MOUSE_BEST_SCORE] = 0
+                prefs[KEY_MEMORY_BEST_STREAK] = 0
+                prefs[KEY_BONGO_BEATS_PLAYED] = 0
+                prefs[KEY_NETWORK_TOOLS_USED] = false
+                prefs[KEY_PIANO_NOTES_PLAYED] = 0
+                prefs[KEY_PIANO_VOICE] = PianoVoice.BELL_CHIME.name
+                prefs[KEY_UNLOCKED_BADGES] = ""
+            }
+        }
+    }
+
+    fun devFactoryResetAll() {
+        synchronized(this) {
+            val defaults = AppSettings()
+            servicePrefs.edit().clear().apply()
+            mirrorQuickPrefs(defaults)
+            _settings.value = defaults
+        }
+        com.example.widget.MewoWidgetUpdater.updateAllWidgets(appContext)
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs.clear()
+            }
+        }
+    }
+
     companion object {
         private const val DEFAULT_SLEEP_START_MINUTES = 22 * 60
         private const val DEFAULT_SLEEP_END_MINUTES = 7 * 60
@@ -897,15 +1560,19 @@ class AppSettingsStore(context: Context) {
         private const val PREF_DIAL_WHISKERS = "dial_whiskers_enabled"
         private const val PREF_DIAL_STARLIGHT_AURA = "dial_starlight_aura_enabled"
         private const val PREF_DIAL_KITTY_HALO = "dial_kitty_halo_enabled"
+        private const val PREF_DIAL_PAW_WATERMARK = "dial_paw_watermark_enabled"
         private const val PREF_MEWO_COUNT = "mewo_count"
         private const val PREF_LASER_BEST_SCORE = "laser_best_score"
         private const val PREF_JUMP_BEST_SCORE = "jump_best_score"
+        private const val PREF_FISH_BEST_SCORE = "fish_best_score"
+        private const val PREF_MOUSE_BEST_SCORE = "mouse_best_score"
         private const val PREF_MEMORY_BEST_STREAK = "memory_best_streak"
         private const val PREF_BONGO_BEATS_PLAYED = "bongo_beats_played"
         private const val PREF_NETWORK_TOOLS_USED = "network_tools_used"
         private const val PREF_PIANO_NOTES_PLAYED = "piano_notes_played"
         private const val PREF_PIANO_VOICE = "piano_voice"
         private const val PREF_UNLOCKED_BADGES = "unlocked_badges"
+        private const val PREF_UNLOCKED_SECRETS = "unlocked_secrets"
         private const val PREF_TREAT_HAPPINESS = "treat_happiness"
         private const val PREF_TREAT_NEXT_DECAY_AT = "treat_next_decay_at"
         private const val PREF_TREAT_LOW_NOTIFIED = "treat_low_notified"
@@ -913,20 +1580,40 @@ class AppSettingsStore(context: Context) {
         private const val PREF_TREAT_SLEEP_START = "treat_sleep_start_minutes"
         private const val PREF_TREAT_SLEEP_END = "treat_sleep_end_minutes"
         private const val PREF_SERVICE_STOPPED = "service_stopped"
+        private const val PREF_DEV_FORCE_OFFLINE = "dev_force_offline"
+        private const val PREF_DEV_FLAKY_MODE = "dev_flaky_mode"
+        private const val PREF_FURRY_MODE_UNLOCKED = "furry_mode_unlocked"
+        private const val PREF_FURRY_MODE_ENABLED = "furry_mode_enabled"
 
         private val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
         private val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        private val KEY_CARD_SHAPE_STYLE = stringPreferencesKey("card_shape_style")
         private val KEY_DIAL_RING_STYLE = stringPreferencesKey("dial_ring_style")
+        private val KEY_DIAL_SCALE_PRESET = stringPreferencesKey("dial_scale_preset")
+        private val KEY_ANIMATION_SPEED_MODE = stringPreferencesKey("animation_speed_mode")
+        private val KEY_STATUS_LABEL_MODE = stringPreferencesKey("status_label_mode")
         private val KEY_DIAL_BREATHING = booleanPreferencesKey("dial_breathing")
+        private val KEY_DIAL_CENTER_GLOW = booleanPreferencesKey("dial_center_glow")
+        private val KEY_RAINBOW_MODE = booleanPreferencesKey("rainbow_mode")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        private val KEY_AUTO_PING_ON_RESUME = booleanPreferencesKey("auto_ping_on_resume")
+        private val KEY_LOW_DATA_MODE = booleanPreferencesKey("low_data_mode")
+        private val KEY_SHOW_CONTROLLER_HUD = booleanPreferencesKey("show_controller_hud")
+        private val KEY_CONTROLLER_PROMPT_MODE = stringPreferencesKey("controller_prompt_mode")
         private val KEY_CAT_EARS_ENABLED = booleanPreferencesKey("cat_ears_enabled")
         private val KEY_DIAL_WHISKERS = booleanPreferencesKey("dial_whiskers_enabled")
         private val KEY_DIAL_STARLIGHT_AURA = booleanPreferencesKey("dial_starlight_aura_enabled")
         private val KEY_DIAL_KITTY_HALO = booleanPreferencesKey("dial_kitty_halo_enabled")
+        private val KEY_DIAL_PAW_WATERMARK = booleanPreferencesKey("dial_paw_watermark_enabled")
         private val KEY_SHOW_DIAL_TELEMETRY = booleanPreferencesKey("show_dial_telemetry")
+        private val KEY_SHOW_HOME_GRADE_CHIP = booleanPreferencesKey("show_home_grade_chip")
         private val KEY_SHOW_HOME_MOOD_BANNER = booleanPreferencesKey("show_home_mood_banner")
         private val KEY_ONLINE_CHIME = booleanPreferencesKey("online_chime_enabled")
         private val KEY_SHOW_MEWO_COUNTER = booleanPreferencesKey("show_mewo_counter")
+        private val KEY_SHOW_HOME_RESET_BUTTON = booleanPreferencesKey("show_home_reset_button")
+        private val KEY_SHOW_MEWO_CORNER_BUTTON = booleanPreferencesKey("show_mewo_corner_button")
+        private val KEY_MEWO_TAP_STEP = intPreferencesKey("mewo_tap_step")
         private val KEY_MEWO_SOUND_ON_TAP = booleanPreferencesKey("mewo_sound_on_tap")
         private val KEY_RANDOM_MEWO_VOICES = booleanPreferencesKey("random_mewo_voices")
         private val KEY_PING_INTERVAL_SECONDS = intPreferencesKey("ping_interval_seconds")
@@ -938,12 +1625,15 @@ class AppSettingsStore(context: Context) {
         private val KEY_LASER_BEST_SCORE = intPreferencesKey("laser_best_score")
         private val KEY_TURBO_LASER = booleanPreferencesKey("turbo_laser_enabled")
         private val KEY_JUMP_BEST_SCORE = intPreferencesKey("jump_best_score")
+        private val KEY_FISH_BEST_SCORE = intPreferencesKey("fish_best_score")
+        private val KEY_MOUSE_BEST_SCORE = intPreferencesKey("mouse_best_score")
         private val KEY_MEMORY_BEST_STREAK = intPreferencesKey("memory_best_streak")
         private val KEY_BONGO_BEATS_PLAYED = intPreferencesKey("bongo_beats_played")
         private val KEY_NETWORK_TOOLS_USED = booleanPreferencesKey("network_tools_used")
         private val KEY_PIANO_NOTES_PLAYED = intPreferencesKey("piano_notes_played")
         private val KEY_PIANO_VOICE = stringPreferencesKey("piano_voice")
         private val KEY_UNLOCKED_BADGES = stringPreferencesKey("unlocked_badges")
+        private val KEY_UNLOCKED_SECRETS = stringPreferencesKey("unlocked_secrets")
         private val KEY_TREAT_HAPPINESS = intPreferencesKey("treat_happiness")
         private val KEY_TREAT_NEXT_DECAY_AT = longPreferencesKey("treat_next_decay_at")
         private val KEY_TREAT_LOW_NOTIFIED = booleanPreferencesKey("treat_low_notified")
@@ -951,6 +1641,10 @@ class AppSettingsStore(context: Context) {
         private val KEY_TREAT_SLEEP_START = intPreferencesKey("treat_sleep_start_minutes")
         private val KEY_TREAT_SLEEP_END = intPreferencesKey("treat_sleep_end_minutes")
         private val KEY_SERVICE_STOPPED = booleanPreferencesKey("service_stopped")
+        private val KEY_DEV_FORCE_OFFLINE = booleanPreferencesKey("dev_force_offline")
+        private val KEY_DEV_FLAKY_MODE = booleanPreferencesKey("dev_flaky_mode")
+        private val KEY_FURRY_MODE_UNLOCKED = booleanPreferencesKey("furry_mode_unlocked")
+        private val KEY_FURRY_MODE_ENABLED = booleanPreferencesKey("furry_mode_enabled")
 
         @Volatile
         private var instance: AppSettingsStore? = null

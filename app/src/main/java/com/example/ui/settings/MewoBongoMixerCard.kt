@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +57,10 @@ import com.example.audio.BongoSound
 import com.example.audio.MewoAudioPlayer
 import com.example.badges.BadgeUnlocks
 import com.example.badges.MewoBadgeId
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private val LOFI_PRESET = listOf(
     listOf(true, false, false, true, false, false, true, false),   // Kick
@@ -71,6 +74,12 @@ private val DISCO_PRESET = listOf(
     listOf(true, false, false, true, false, true, true, false)     // Syncopated sparkle
 )
 
+private val ZOOMIES_PRESET = listOf(
+    listOf(true, false, true, true, false, true, true, false),     // Speedy kick
+    listOf(false, true, false, true, true, false, true, true),     // Energetic bongo
+    listOf(true, true, false, false, true, true, false, true)      // Sparkle bell burst
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MewoBongoMixerCard(
@@ -79,6 +88,7 @@ fun MewoBongoMixerCard(
     onRecordBeats: (Int) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val tracks = remember {
         listOf(BongoSound.PURR_KICK, BongoSound.LEFT_BONGO, BongoSound.SPARKLE_BELL)
     }
@@ -90,6 +100,8 @@ fun MewoBongoMixerCard(
         )
     }
     var isPlaying by remember { mutableStateOf(false) }
+    var isTestingDisco by remember { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
     var currentStep by remember { mutableIntStateOf(-1) }
     var bpm by remember { mutableIntStateOf(110) }
     var activePad by remember { mutableStateOf<BongoSound?>(null) }
@@ -98,9 +110,18 @@ fun MewoBongoMixerCard(
 
     val discoUnlocked = BadgeUnlocks.isBongoDiscoUnlocked(unlockedBadgeIds)
 
+    fun cancelDiscoPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        if (isTestingDisco) {
+            isTestingDisco = false
+            currentStep = -1
+        }
+    }
+
     LaunchedEffect(isPlaying, bpm) {
         if (!isPlaying) {
-            currentStep = -1
+            if (!isTestingDisco) currentStep = -1
             return@LaunchedEffect
         }
         val stepMs = (60_000L / bpm / 2L).coerceIn(140L, 450L)
@@ -230,7 +251,7 @@ fun MewoBongoMixerCard(
                         )
                         for (col in 0 until 8) {
                             val enabled = pattern[rowIdx][col]
-                            val isCursor = currentStep == col && isPlaying
+                            val isCursor = currentStep == col && (isPlaying || isTestingDisco)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -285,6 +306,7 @@ fun MewoBongoMixerCard(
 
                 OutlinedButton(
                     onClick = {
+                        cancelDiscoPreview()
                         lockedDiscoHint = false
                         for (r in 0..2) {
                             pattern[r] = LOFI_PRESET[r].toMutableList()
@@ -305,8 +327,34 @@ fun MewoBongoMixerCard(
                     onClick = {
                         if (!discoUnlocked) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lockedDiscoHint = true
+                            if (isTestingDisco) {
+                                cancelDiscoPreview()
+                                lockedDiscoHint = false
+                            } else {
+                                isPlaying = false
+                                cancelDiscoPreview()
+                                lockedDiscoHint = true
+                                isTestingDisco = true
+                                previewJob = scope.launch {
+                                    try {
+                                        val stepMs = (60_000L / bpm / 2L).coerceIn(140L, 450L)
+                                        for (step in 0 until 8) {
+                                            currentStep = step
+                                            for (rowIdx in tracks.indices) {
+                                                if (DISCO_PRESET[rowIdx][step]) {
+                                                    MewoAudioPlayer.playBongo(tracks[rowIdx])
+                                                }
+                                            }
+                                            delay(stepMs)
+                                        }
+                                    } finally {
+                                        isTestingDisco = false
+                                        currentStep = -1
+                                    }
+                                }
+                            }
                         } else {
+                            cancelDiscoPreview()
                             lockedDiscoHint = false
                             for (r in 0..2) {
                                 pattern[r] = DISCO_PRESET[r].toMutableList()
@@ -315,8 +363,12 @@ fun MewoBongoMixerCard(
                         }
                     },
                     border = BorderStroke(
-                        1.dp,
-                        if (discoUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        width = if (isTestingDisco) 1.5.dp else 1.dp,
+                        color = if (discoUnlocked || isTestingDisco) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        }
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
@@ -336,16 +388,44 @@ fun MewoBongoMixerCard(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+
+                OutlinedButton(
+                    onClick = {
+                        cancelDiscoPreview()
+                        lockedDiscoHint = false
+                        bpm = 130
+                        for (r in 0..2) {
+                            pattern[r] = ZOOMIES_PRESET[r].toMutableList()
+                        }
+                        gridVersion++
+                    },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("bongo_preset_zoomies")
+                ) {
+                    Text(
+                        text = stringResource(R.string.mewo_bongo_preset_zoomies),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
 
-            AnimatedVisibility(visible = lockedDiscoHint) {
+            AnimatedVisibility(visible = lockedDiscoHint && !discoUnlocked) {
                 val req = MewoBadgeId.DRUMMER_PAW
-                Text(
-                    text = stringResource(R.string.badge_locked_hint, req.title, req.requirement),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                Column(modifier = Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.mewo_bongo_testing_disco),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.badge_locked_hint, req.title, req.requirement),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -355,7 +435,10 @@ fun MewoBongoMixerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { isPlaying = !isPlaying },
+                    onClick = {
+                        cancelDiscoPreview()
+                        isPlaying = !isPlaying
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -380,6 +463,7 @@ fun MewoBongoMixerCard(
 
                 OutlinedButton(
                     onClick = {
+                        cancelDiscoPreview()
                         isPlaying = false
                         for (r in 0..2) {
                             pattern[r] = MutableList(8) { false }

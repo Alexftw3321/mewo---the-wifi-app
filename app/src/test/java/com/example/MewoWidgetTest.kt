@@ -36,9 +36,9 @@ class MewoWidgetTest {
 
     @Test
     fun themeOptionsAvailableForWidgets() {
-        assertEquals(7, AccentColorPreset.entries.size)
-        assertEquals(2, BackgroundStyle.entries.size)
-        assertEquals(9, DialRingStyle.entries.size)
+        assertEquals(22, AccentColorPreset.entries.size)
+        assertEquals(3, BackgroundStyle.entries.size)
+        assertEquals(15, DialRingStyle.entries.size)
     }
 
     @Test

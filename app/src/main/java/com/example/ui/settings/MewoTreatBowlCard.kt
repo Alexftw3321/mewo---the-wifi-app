@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,14 +29,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BakeryDining
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.DinnerDining
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SetMeal
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,17 +91,88 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import com.example.R
+import com.example.audio.MewoAudioPlayer
+import com.example.audio.MewoSound
 import com.example.treats.TreatBowlManager
 import com.example.treats.TreatNotificationResult
+import com.example.ui.theme.AccentColorPreset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.random.Random
 
+private enum class MewoFoodKind(
+    val tagKey: String,
+    val labelResId: Int,
+    val boost: Int,
+    val particleCount: Int,
+    val sound: MewoSound,
+    val icon: ImageVector,
+    val tintColor: Color
+) {
+    FISH(
+        tagKey = "mewo_give_fish_button",
+        labelResId = R.string.mewo_treats_fish,
+        boost = 8,
+        particleCount = 1,
+        sound = MewoSound.CHIRP,
+        icon = Icons.Outlined.Restaurant,
+        tintColor = AccentColorPreset.SEAFOAM_MIST.color
+    ),
+    MILK(
+        tagKey = "mewo_give_milk_button",
+        labelResId = R.string.mewo_treats_milk,
+        boost = 10,
+        particleCount = 2,
+        sound = MewoSound.MRRP,
+        icon = Icons.Outlined.LocalCafe,
+        tintColor = AccentColorPreset.WARM_CREAM.color
+    ),
+    SALMON(
+        tagKey = "mewo_give_salmon_button",
+        labelResId = R.string.mewo_treats_salmon,
+        boost = 12,
+        particleCount = 2,
+        sound = MewoSound.MEOW,
+        icon = Icons.Outlined.SetMeal,
+        tintColor = AccentColorPreset.SAKURA_CORAL.color
+    ),
+    TUNA(
+        tagKey = "mewo_give_tuna_button",
+        labelResId = R.string.mewo_treats_tuna,
+        boost = 14,
+        particleCount = 2,
+        sound = MewoSound.PURR,
+        icon = Icons.Outlined.DinnerDining,
+        tintColor = AccentColorPreset.PERIWINKLE.color
+    ),
+    CATNIP(
+        tagKey = "mewo_give_catnip_button",
+        labelResId = R.string.mewo_treats_catnip,
+        boost = 15,
+        particleCount = 3,
+        sound = MewoSound.PURR,
+        icon = Icons.Outlined.Spa,
+        tintColor = AccentColorPreset.MATCHA_SAGE.color
+    ),
+    SHRIMP(
+        tagKey = "mewo_give_shrimp_button",
+        labelResId = R.string.mewo_treats_shrimp,
+        boost = 18,
+        particleCount = 2,
+        sound = MewoSound.CHIRP,
+        icon = Icons.Outlined.BakeryDining,
+        tintColor = AccentColorPreset.HONEY_BUTTER.color
+    )
+}
+
 private data class FallingTreat(
     val xFraction: Float,
     var yFraction: Float,
-    val isCatnip: Boolean
+    val food: MewoFoodKind
 )
 
 private fun openAppNotificationSettings(context: Context) {
@@ -132,6 +209,7 @@ fun MewoTreatBowlCard(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     var tipIndex by remember { mutableIntStateOf(0) }
+    var lastFedFood by remember { mutableStateOf<MewoFoodKind?>(null) }
     val treats = remember { mutableStateListOf<FallingTreat>() }
     var notifFeedback by remember { mutableStateOf<TreatNotificationResult?>(null) }
     var canNotify by remember { mutableStateOf(TreatBowlManager.canPostNotifications(context)) }
@@ -186,6 +264,8 @@ fun MewoTreatBowlCard(
             "Cats spend ~70% of their lives sleeping — almost as much as idle Wi-Fi!",
             "A cat's purr vibrates around 25–150 Hz, very soothing for low-ping nights.",
             "Every fish snack boosts Mewo's packet-sniffing morale!",
+            "Warm milk and tuna bites keep Mewo's whiskers extra glossy.",
+            "Golden shrimp treats are Mewo's favorite midnight router snack.",
             "Mysticat approves of high-speed 5 GHz cat naps.",
             "Soft pastel themes are scientifically cozier on cat eyes."
         )
@@ -336,25 +416,73 @@ fun MewoTreatBowlCard(
                     treats.forEach { treat ->
                         val tx = w * treat.xFraction
                         val ty = h * treat.yFraction
-                        if (treat.isCatnip) {
-                            drawCircle(
-                                color = accentColor,
-                                radius = 7f,
-                                center = Offset(tx, ty)
-                            )
-                        } else {
-                            drawOval(
-                                color = accentColor,
-                                topLeft = Offset(tx - 10f, ty - 5.5f),
-                                size = Size(20f, 11f)
-                            )
-                            val tail = Path().apply {
-                                moveTo(tx + 9f, ty)
-                                lineTo(tx + 16f, ty - 5f)
-                                lineTo(tx + 16f, ty + 5f)
-                                close()
+                        val foodColor = treat.food.tintColor
+                        when (treat.food) {
+                            MewoFoodKind.FISH -> {
+                                drawOval(
+                                    color = foodColor,
+                                    topLeft = Offset(tx - 10f, ty - 5.5f),
+                                    size = Size(20f, 11f)
+                                )
+                                val tail = Path().apply {
+                                    moveTo(tx + 9f, ty)
+                                    lineTo(tx + 16f, ty - 5f)
+                                    lineTo(tx + 16f, ty + 5f)
+                                    close()
+                                }
+                                drawPath(tail, color = foodColor)
                             }
-                            drawPath(tail, color = accentColor)
+                            MewoFoodKind.MILK -> {
+                                val dropPath = Path().apply {
+                                    moveTo(tx, ty - 9f)
+                                    quadraticTo(tx + 8f, ty + 2f, tx, ty + 8f)
+                                    quadraticTo(tx - 8f, ty + 2f, tx, ty - 9f)
+                                    close()
+                                }
+                                drawPath(dropPath, color = foodColor)
+                            }
+                            MewoFoodKind.SALMON -> {
+                                val slice = Path().apply {
+                                    moveTo(tx - 11f, ty + 5f)
+                                    lineTo(tx, ty - 7f)
+                                    lineTo(tx + 11f, ty + 5f)
+                                    close()
+                                }
+                                drawPath(slice, color = foodColor)
+                                drawLine(
+                                    color = accentColor.copy(alpha = 0.65f),
+                                    start = Offset(tx - 5f, ty + 1f),
+                                    end = Offset(tx + 5f, ty + 1f),
+                                    strokeWidth = 2f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                            MewoFoodKind.TUNA -> {
+                                drawRoundRect(
+                                    color = foodColor,
+                                    topLeft = Offset(tx - 8f, ty - 6f),
+                                    size = Size(16f, 12f),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                                )
+                            }
+                            MewoFoodKind.CATNIP -> {
+                                drawCircle(
+                                    color = foodColor,
+                                    radius = 6.5f,
+                                    center = Offset(tx, ty)
+                                )
+                            }
+                            MewoFoodKind.SHRIMP -> {
+                                drawArc(
+                                    color = foodColor,
+                                    startAngle = -35f,
+                                    sweepAngle = 210f,
+                                    useCenter = false,
+                                    topLeft = Offset(tx - 8f, ty - 8f),
+                                    size = Size(16f, 16f),
+                                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                                )
+                            }
                         }
                     }
 
@@ -410,91 +538,117 @@ fun MewoTreatBowlCard(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
+                val fed = lastFedFood
                 Text(
-                    text = wisdomList[tipIndex],
+                    text = if (fed != null) {
+                        stringResource(
+                            R.string.mewo_treats_fed_feedback,
+                            stringResource(fed.labelResId),
+                            fed.boost
+                        )
+                    } else {
+                        wisdomList[tipIndex]
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (fed != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        treats.add(
-                            FallingTreat(
-                                xFraction = Random.nextFloat() * 0.36f + 0.32f,
-                                yFraction = 0.08f,
-                                isCatnip = false
-                            )
-                        )
-                        onFeed(8)
-                        tipIndex = (tipIndex + 1) % wisdomList.size
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 48.dp)
-                        .testTag("mewo_give_fish_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Restaurant,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.mewo_treats_fish),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        repeat(3) {
-                            treats.add(
-                                FallingTreat(
-                                    xFraction = Random.nextFloat() * 0.36f + 0.32f,
-                                    yFraction = 0.05f + it * 0.08f,
-                                    isCatnip = true
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MewoFoodKind.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { food ->
+                            val isLastFed = lastFedFood == food
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 52.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            MewoAudioPlayer.playSound(food.sound)
+                                            repeat(food.particleCount) { idx ->
+                                                treats.add(
+                                                    FallingTreat(
+                                                        xFraction = Random.nextFloat() * 0.36f + 0.32f,
+                                                        yFraction = 0.05f + idx * 0.07f,
+                                                        food = food
+                                                    )
+                                                )
+                                            }
+                                            lastFedFood = food
+                                            onFeed(food.boost)
+                                            tipIndex = (tipIndex + 1) % wisdomList.size
+                                        }
+                                    )
+                                    .testTag(food.tagKey),
+                                shape = MaterialTheme.shapes.small,
+                                color = if (isLastFed) {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.background
+                                },
+                                border = BorderStroke(
+                                    width = if (isLastFed) 1.5.dp else 1.dp,
+                                    color = if (isLastFed) {
+                                        food.tintColor
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    }
                                 )
-                            )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(food.tintColor.copy(alpha = 0.20f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = food.icon,
+                                            contentDescription = null,
+                                            tint = food.tintColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(food.labelResId),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.mewo_treats_boost, food.boost),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = food.tintColor,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        onFeed(15)
-                        tipIndex = (tipIndex + 1) % wisdomList.size
-                    },
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 48.dp)
-                        .testTag("mewo_give_catnip_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Spa,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.mewo_treats_catnip),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    }
                 }
             }
 

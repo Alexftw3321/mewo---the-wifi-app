@@ -42,17 +42,38 @@ object MewoWidgetRenderer {
 
     private fun resolvePalette(settings: AppSettings): WidgetPalette {
         val accent = settings.accentPreset.color.toArgb()
-        val isTinted = settings.backgroundStyle == BackgroundStyle.TINTED_DARK
-        return WidgetPalette(
-            cardBg = if (isTinted) settings.accentPreset.darkBackground.toArgb() else Color.BLACK,
-            cardSurface = if (isTinted) settings.accentPreset.darkSurface.toArgb() else 0xFF141414.toInt(),
-            trackColor = if (isTinted) settings.accentPreset.darkTrack.toArgb() else 0xFF292929.toInt(),
-            outlineColor = if (isTinted) settings.accentPreset.darkOutline.toArgb() else 0xFF383838.toInt(),
-            accentColor = accent,
-            primaryText = Color.WHITE,
-            mutedText = if (isTinted) settings.accentPreset.darkMutedText.toArgb() else 0xFF949494.toInt(),
-            onAccent = 0xFF0A0A0A.toInt()
-        )
+        return when (settings.backgroundStyle) {
+            BackgroundStyle.TINTED_DARK -> WidgetPalette(
+                cardBg = settings.accentPreset.darkBackground.toArgb(),
+                cardSurface = settings.accentPreset.darkSurface.toArgb(),
+                trackColor = settings.accentPreset.darkTrack.toArgb(),
+                outlineColor = settings.accentPreset.darkOutline.toArgb(),
+                accentColor = accent,
+                primaryText = Color.WHITE,
+                mutedText = settings.accentPreset.darkMutedText.toArgb(),
+                onAccent = 0xFF0A0A0A.toInt()
+            )
+            BackgroundStyle.SLATE_MIDNIGHT -> WidgetPalette(
+                cardBg = 0xFF090D14.toInt(),
+                cardSurface = 0xFF121824.toInt(),
+                trackColor = 0xFF1E2738.toInt(),
+                outlineColor = 0xFF2C3950.toInt(),
+                accentColor = accent,
+                primaryText = Color.WHITE,
+                mutedText = 0xFF8A99B3.toInt(),
+                onAccent = 0xFF0A0A0A.toInt()
+            )
+            BackgroundStyle.AMOLED_BLACK -> WidgetPalette(
+                cardBg = Color.BLACK,
+                cardSurface = 0xFF141414.toInt(),
+                trackColor = 0xFF292929.toInt(),
+                outlineColor = 0xFF383838.toInt(),
+                accentColor = accent,
+                primaryText = Color.WHITE,
+                mutedText = 0xFF949494.toInt(),
+                onAccent = 0xFF0A0A0A.toInt()
+            )
+        }
     }
 
     private fun loadFredokaTypeface(context: Context): Typeface {
@@ -143,6 +164,12 @@ object MewoWidgetRenderer {
             DialRingStyle.PAW_CROWN -> 26f / 320f
             DialRingStyle.COSMIC_NEBULA -> 22f / 320f
             DialRingStyle.HEARTBEAT_RING -> 20f / 320f
+            DialRingStyle.CAT_PAW_TICKS -> 22f / 320f
+            DialRingStyle.AURORA_DOUBLE -> 20f / 320f
+            DialRingStyle.NEKO_CONSTELLATION -> 20f / 320f
+            DialRingStyle.HEX_GRID -> 24f / 320f
+            DialRingStyle.SONAR_RIPPLE -> 18f / 320f
+            DialRingStyle.SOLAR_FLARE -> 20f / 320f
         }
         val outerStrokeWidth = dialSize * outerStrokeFactor * ringScale
         val outerProgress = if (visualState == ConnectionVisualState.STOPPED) {
@@ -349,6 +376,151 @@ object MewoWidgetRenderer {
                 }
             }
 
+            DialRingStyle.CAT_PAW_TICKS -> {
+                val tickCount = 24
+                val stepDeg = 360.0 / tickCount
+                arcPaint.strokeCap = Paint.Cap.ROUND
+                arcPaint.strokeWidth = outerStrokeWidth * 0.2f
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                for (i in 0 until tickCount) {
+                    val isLit = (i.toFloat() / tickCount.toFloat()) < outerProgress && sweep > 0.5f
+                    val deg = -90.0 + i * stepDeg
+                    val rad = Math.toRadians(deg)
+                    val r0 = outerRadius - outerStrokeWidth * 0.35f
+                    val r1 = outerRadius + outerStrokeWidth * 0.35f
+                    val col = if (isLit) palette.accentColor else palette.trackColor
+                    arcPaint.color = col
+                    canvas.drawLine(
+                        dialCx + (r0 * cos(rad)).toFloat(),
+                        dialCy + (r0 * sin(rad)).toFloat(),
+                        dialCx + (r1 * cos(rad)).toFloat(),
+                        dialCy + (r1 * sin(rad)).toFloat(),
+                        arcPaint
+                    )
+                    if (i % 4 == 0) {
+                        dotPaint.color = col
+                        val pawR = outerRadius + outerStrokeWidth * 0.72f
+                        canvas.drawCircle(
+                            dialCx + (pawR * cos(rad)).toFloat(),
+                            dialCy + (pawR * sin(rad)).toFloat(),
+                            outerStrokeWidth * 0.16f,
+                            dotPaint
+                        )
+                    }
+                }
+            }
+
+            DialRingStyle.AURORA_DOUBLE -> {
+                arcPaint.color = palette.trackColor
+                arcPaint.strokeWidth = outerStrokeWidth * 0.8f
+                canvas.drawCircle(dialCx, dialCy, outerRadius, arcPaint)
+                val innerTraceR = outerRadius - outerStrokeWidth * 0.92f
+                val innerTraceRect = RectF(
+                    dialCx - innerTraceR,
+                    dialCy - innerTraceR,
+                    dialCx + innerTraceR,
+                    dialCy + innerTraceR
+                )
+                arcPaint.strokeWidth = outerStrokeWidth * 0.24f
+                for (i in 0 until 12) {
+                    val isLit = (i.toFloat() / 12f) < outerProgress && sweep > 0.5f
+                    arcPaint.color = if (isLit) {
+                        ColorUtils.setAlphaComponent(palette.accentColor, 175)
+                    } else {
+                        ColorUtils.setAlphaComponent(palette.trackColor, 140)
+                    }
+                    canvas.drawArc(innerTraceRect, -90f + i * 30f, 14f, false, arcPaint)
+                }
+                if (sweep > 0.5f) {
+                    arcPaint.color = ColorUtils.setAlphaComponent(palette.accentColor, 56)
+                    arcPaint.strokeWidth = outerStrokeWidth * 1.65f
+                    canvas.drawArc(outerRect, -90f, sweep, false, arcPaint)
+                    arcPaint.color = palette.accentColor
+                    arcPaint.strokeWidth = outerStrokeWidth * 0.8f
+                    canvas.drawArc(outerRect, -90f, sweep, false, arcPaint)
+                }
+            }
+
+            DialRingStyle.NEKO_CONSTELLATION -> {
+                arcPaint.color = ColorUtils.setAlphaComponent(palette.trackColor, 115)
+                arcPaint.strokeWidth = outerStrokeWidth * 0.28f
+                canvas.drawCircle(dialCx, dialCy, outerRadius, arcPaint)
+                val nodeCount = 6
+                val pts = (0 until nodeCount).map { i ->
+                    val rad = Math.toRadians(-90.0 + i * (360.0 / nodeCount))
+                    val rScale = if (i % 2 == 0) 1.02f else 0.94f
+                    Pair(
+                        dialCx + (outerRadius * rScale * cos(rad)).toFloat(),
+                        dialCy + (outerRadius * rScale * sin(rad)).toFloat()
+                    )
+                }
+                val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                arcPaint.strokeCap = Paint.Cap.ROUND
+                arcPaint.strokeWidth = outerStrokeWidth * 0.42f
+                for (i in 0 until nodeCount) {
+                    val isLit = (i.toFloat() / nodeCount.toFloat()) < outerProgress && sweep > 0.5f
+                    val (x0, y0) = pts[i]
+                    val (x1, y1) = pts[(i + 1) % nodeCount]
+                    arcPaint.color = if (isLit) palette.accentColor else palette.trackColor
+                    canvas.drawLine(x0, y0, x1, y1, arcPaint)
+                }
+                pts.forEachIndexed { i, (px, py) ->
+                    val isLit = (i.toFloat() / nodeCount.toFloat()) < outerProgress && sweep > 0.5f
+                    nodePaint.color = if (isLit) palette.accentColor else palette.trackColor
+                    canvas.drawCircle(px, py, outerStrokeWidth * 0.36f, nodePaint)
+                }
+            }
+
+            DialRingStyle.HEX_GRID -> {
+                val blockCount = 12
+                val stepDeg = 360f / blockCount
+                val blockSweep = stepDeg * 0.72f
+                arcPaint.strokeCap = Paint.Cap.BUTT
+                arcPaint.strokeWidth = outerStrokeWidth * 0.92f
+                for (i in 0 until blockCount) {
+                    val isLit = (i.toFloat() / blockCount.toFloat()) < outerProgress && sweep > 0.5f
+                    arcPaint.color = if (isLit) palette.accentColor else palette.trackColor
+                    canvas.drawArc(outerRect, -90f + i * stepDeg, blockSweep, false, arcPaint)
+                }
+            }
+
+            DialRingStyle.SONAR_RIPPLE -> {
+                val ringScales = listOf(1.06f, 0.94f, 0.82f)
+                ringScales.forEachIndexed { idx, scale ->
+                    val r = outerRadius * scale
+                    arcPaint.strokeWidth = outerStrokeWidth * (if (idx == 0) 0.55f else 0.35f)
+                    arcPaint.color = ColorUtils.setAlphaComponent(palette.trackColor, 180 - idx * 45)
+                    canvas.drawCircle(dialCx, dialCy, r, arcPaint)
+                    if (sweep > 0.5f) {
+                        val rect = RectF(dialCx - r, dialCy - r, dialCx + r, dialCy + r)
+                        arcPaint.color = ColorUtils.setAlphaComponent(palette.accentColor, 240 - idx * 65)
+                        canvas.drawArc(rect, -90f, sweep, false, arcPaint)
+                    }
+                }
+            }
+
+            DialRingStyle.SOLAR_FLARE -> {
+                val rayCount = 28
+                val stepDeg = 360.0 / rayCount
+                arcPaint.strokeCap = Paint.Cap.ROUND
+                for (i in 0 until rayCount) {
+                    val isLit = (i.toFloat() / rayCount.toFloat()) < outerProgress && sweep > 0.5f
+                    val isLong = i % 2 == 0
+                    val rad = Math.toRadians(-90.0 + i * stepDeg)
+                    val r0 = outerRadius - outerStrokeWidth * 0.28f
+                    val r1 = outerRadius + outerStrokeWidth * (if (isLong) 0.65f else 0.32f)
+                    arcPaint.strokeWidth = outerStrokeWidth * (if (isLong) 0.26f else 0.16f)
+                    arcPaint.color = if (isLit) palette.accentColor else palette.trackColor
+                    canvas.drawLine(
+                        dialCx + (r0 * cos(rad)).toFloat(),
+                        dialCy + (r0 * sin(rad)).toFloat(),
+                        dialCx + (r1 * cos(rad)).toFloat(),
+                        dialCy + (r1 * sin(rad)).toFloat(),
+                        arcPaint
+                    )
+                }
+            }
+
             DialRingStyle.CLASSIC,
             DialRingStyle.SLIM,
             DialRingStyle.SOFT_HALO -> {
@@ -379,6 +551,12 @@ object MewoWidgetRenderer {
             DialRingStyle.PAW_CROWN -> 8f / 320f
             DialRingStyle.COSMIC_NEBULA -> 7f / 320f
             DialRingStyle.HEARTBEAT_RING -> 7f / 320f
+            DialRingStyle.CAT_PAW_TICKS -> 7f / 320f
+            DialRingStyle.AURORA_DOUBLE -> 7.5f / 320f
+            DialRingStyle.NEKO_CONSTELLATION -> 7f / 320f
+            DialRingStyle.HEX_GRID -> 7.5f / 320f
+            DialRingStyle.SONAR_RIPPLE -> 6.5f / 320f
+            DialRingStyle.SOLAR_FLARE -> 7f / 320f
         }
         val innerStrokeWidth = dialSize * innerStrokeFactor * ringScale
         val innerRect = RectF(
@@ -407,6 +585,12 @@ object MewoWidgetRenderer {
             DialRingStyle.PAW_CROWN -> 90
             DialRingStyle.COSMIC_NEBULA -> 90
             DialRingStyle.HEARTBEAT_RING -> 76
+            DialRingStyle.CAT_PAW_TICKS -> 72
+            DialRingStyle.AURORA_DOUBLE -> 96
+            DialRingStyle.NEKO_CONSTELLATION -> 90
+            DialRingStyle.HEX_GRID -> 74
+            DialRingStyle.SONAR_RIPPLE -> 94
+            DialRingStyle.SOLAR_FLARE -> 86
         }
         segmentSpecs.forEach { (idx, startDeg, sweepDeg) ->
             val lit = idx in litSegments

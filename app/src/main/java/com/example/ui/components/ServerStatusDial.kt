@@ -33,12 +33,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -57,7 +61,9 @@ import com.example.R
 import com.example.ui.ConnectionVisualState
 import com.example.ui.ServerStatusUiState
 import com.example.ui.theme.DialRingStyle
+import com.example.ui.theme.StatusLabelMode
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val DialEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -72,15 +78,16 @@ fun ServerStatusDial(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    val speedMult = uiState.animationSpeedMode.durationMultiplier
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = tween(durationMillis = 200, easing = DialEaseOut),
+        animationSpec = tween(durationMillis = (200f * speedMult).roundToInt().coerceAtLeast(60), easing = DialEaseOut),
         label = "dial_press_scale"
     )
 
     val animatedOuterProgress by animateFloatAsState(
         targetValue = uiState.outerProgress,
-        animationSpec = tween(durationMillis = 700, easing = DialEaseOut),
+        animationSpec = tween(durationMillis = (700f * speedMult).roundToInt().coerceAtLeast(180), easing = DialEaseOut),
         label = "outer_progress"
     )
 
@@ -88,19 +95,20 @@ fun ServerStatusDial(
     val seg2Lit = 2 in uiState.litSegments
     val seg3Lit = 3 in uiState.litSegments
 
+    val segDuration = (160f * speedMult).roundToInt().coerceAtLeast(60)
     val seg1Progress by animateFloatAsState(
         targetValue = if (seg1Lit) 1f else 0f,
-        animationSpec = if (!seg1Lit && uiState.instantOff) snap() else tween(160, easing = FastOutSlowInEasing),
+        animationSpec = if (!seg1Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg1_lit"
     )
     val seg2Progress by animateFloatAsState(
         targetValue = if (seg2Lit) 1f else 0f,
-        animationSpec = if (!seg2Lit && uiState.instantOff) snap() else tween(160, easing = FastOutSlowInEasing),
+        animationSpec = if (!seg2Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg2_lit"
     )
     val seg3Progress by animateFloatAsState(
         targetValue = if (seg3Lit) 1f else 0f,
-        animationSpec = if (!seg3Lit && uiState.instantOff) snap() else tween(160, easing = FastOutSlowInEasing),
+        animationSpec = if (!seg3Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg3_lit"
     )
 
@@ -109,15 +117,45 @@ fun ServerStatusDial(
         initialValue = 1f,
         targetValue = 0.88f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = (1100f * speedMult).roundToInt().coerceAtLeast(350), easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_alpha"
     )
     val effectivePulse = if (uiState.onlinePulseEnabled) pulseAlpha else 1f
+    val tailWag by infiniteTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = (900f * speedMult).roundToInt().coerceAtLeast(320), easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "furry_tail_wag"
+    )
+    val particlePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = (12000f * speedMult).roundToInt().coerceAtLeast(4500), easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "furry_particle_phase"
+    )
+    val burstProgress = remember { androidx.compose.animation.core.Animatable(1f) }
+    var burstCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(burstCount) {
+        if (burstCount > 0) {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 760, easing = androidx.compose.animation.core.LinearEasing)
+            )
+        }
+    }
 
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val activeColor = MaterialTheme.colorScheme.primary
+    val accentSparkleColor = MaterialTheme.colorScheme.onBackground
 
     val statusDescriptionLabel = when (uiState.visualState) {
         ConnectionVisualState.OFFLINE -> stringResource(R.string.status_offline_title)
@@ -139,7 +177,12 @@ fun ServerStatusDial(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = activeColor),
                 role = Role.Button,
-                onClick = onDialClick
+                onClick = {
+                    if (uiState.furryModeEnabled) {
+                        burstCount++
+                    }
+                    onDialClick()
+                }
             )
             .semantics {
                 contentDescription = dialContentDescription
@@ -150,7 +193,11 @@ fun ServerStatusDial(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val canvasSize = size.minDimension
             val center = Offset(size.width / 2f, size.height / 2f)
-            val ringScale = if (uiState.catEarsEnabled || uiState.dialKittyHaloEnabled) 0.87f else 1f
+            val ringScale = when {
+                uiState.furryModeEnabled -> 0.82f
+                uiState.catEarsEnabled || uiState.dialKittyHaloEnabled -> 0.87f
+                else -> 1f
+            }
 
             val outerRadius = canvasSize * (130f / 320f) * ringScale
             val outerStrokeFactor = when (uiState.dialRingStyle) {
@@ -163,17 +210,23 @@ fun ServerStatusDial(
                 DialRingStyle.PAW_CROWN -> 26f / 320f
                 DialRingStyle.COSMIC_NEBULA -> 22f / 320f
                 DialRingStyle.HEARTBEAT_RING -> 20f / 320f
+                DialRingStyle.CAT_PAW_TICKS -> 22f / 320f
+                DialRingStyle.AURORA_DOUBLE -> 20f / 320f
+                DialRingStyle.NEKO_CONSTELLATION -> 20f / 320f
+                DialRingStyle.HEX_GRID -> 24f / 320f
+                DialRingStyle.SONAR_RIPPLE -> 18f / 320f
+                DialRingStyle.SOLAR_FLARE -> 20f / 320f
             }
             val outerStrokeWidth = canvasSize * outerStrokeFactor * ringScale
             val outerTopLeft = Offset(center.x - outerRadius, center.y - outerRadius)
             val outerArcSize = Size(outerRadius * 2f, outerRadius * 2f)
 
-            if (uiState.catEarsEnabled) {
+            if (uiState.catEarsEnabled || uiState.furryModeEnabled) {
                 val earLit = animatedOuterProgress.coerceIn(0f, 1f)
                 val earStrokeColor = lerp(trackColor, activeColor, earLit)
                 val earStrokeWidth = (outerStrokeWidth * 0.42f).coerceAtLeast(3.dp.toPx())
                 val earBaseRadius = outerRadius + outerStrokeWidth * 0.28f
-                val earTipRadius = canvasSize * 0.486f
+                val earTipRadius = canvasSize * (if (uiState.furryModeEnabled) 0.468f else 0.486f)
 
                 listOf(-128.0, -52.0).forEach { midDeg ->
                     val startRad = Math.toRadians(midDeg - 15.0)
@@ -210,6 +263,193 @@ fun ServerStatusDial(
                             join = StrokeJoin.Round
                         )
                     )
+                    if (uiState.furryModeEnabled) {
+                        val innerStart = Offset(
+                            center.x + ((earBaseRadius + outerStrokeWidth * 0.12f) * cos(Math.toRadians(midDeg - 8.5))).toFloat(),
+                            center.y + ((earBaseRadius + outerStrokeWidth * 0.12f) * sin(Math.toRadians(midDeg - 8.5))).toFloat()
+                        )
+                        val innerTip = Offset(
+                            center.x + ((earTipRadius - outerStrokeWidth * 0.65f) * cos(tipRad)).toFloat(),
+                            center.y + ((earTipRadius - outerStrokeWidth * 0.65f) * sin(tipRad)).toFloat()
+                        )
+                        val innerEnd = Offset(
+                            center.x + ((earBaseRadius + outerStrokeWidth * 0.12f) * cos(Math.toRadians(midDeg + 8.5))).toFloat(),
+                            center.y + ((earBaseRadius + outerStrokeWidth * 0.12f) * sin(Math.toRadians(midDeg + 8.5))).toFloat()
+                        )
+                        val innerPath = Path().apply {
+                            moveTo(innerStart.x, innerStart.y)
+                            lineTo(innerTip.x, innerTip.y)
+                            lineTo(innerEnd.x, innerEnd.y)
+                            close()
+                        }
+                        drawPath(
+                            path = innerPath,
+                            color = activeColor.copy(alpha = (0.34f + 0.2f * earLit) * effectivePulse)
+                        )
+                    }
+                }
+            }
+
+            if (uiState.furryModeEnabled) {
+                val tailLit = animatedOuterProgress.coerceIn(0.35f, 1f)
+                val tailColor = lerp(trackColor, activeColor, tailLit)
+                val baseRad = Math.toRadians(52.0)
+                val baseR = outerRadius + outerStrokeWidth * 0.35f
+                val tailStart = Offset(
+                    center.x + (baseR * cos(baseRad)).toFloat(),
+                    center.y + (baseR * sin(baseRad)).toFloat()
+                )
+                val wagPx = canvasSize * 0.048f * tailWag
+                val tailCtrl = Offset(
+                    center.x + canvasSize * 0.39f + wagPx * 0.45f,
+                    center.y + canvasSize * 0.35f - wagPx * 0.5f
+                )
+                val tailTip = Offset(
+                    center.x + canvasSize * 0.455f + wagPx * 0.35f,
+                    center.y + canvasSize * 0.145f - wagPx * 0.7f
+                )
+                val tailPath = Path().apply {
+                    moveTo(tailStart.x, tailStart.y)
+                    quadraticTo(tailCtrl.x, tailCtrl.y, tailTip.x, tailTip.y)
+                }
+                drawPath(
+                    path = tailPath,
+                    color = tailColor,
+                    style = Stroke(
+                        width = (outerStrokeWidth * 0.46f).coerceAtLeast(5.dp.toPx()),
+                        cap = StrokeCap.Round
+                    )
+                )
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.85f * effectivePulse),
+                    radius = (outerStrokeWidth * 0.24f).coerceAtLeast(3.dp.toPx()),
+                    center = tailTip
+                )
+
+                // Cute blush marks on left/right inside the dial face
+                val blushColor = activeColor.copy(alpha = 0.28f * effectivePulse)
+                val blushY = center.y + canvasSize * 0.03f
+                val blushDx = canvasSize * 0.19f
+                val blushLen = canvasSize * 0.034f
+                listOf(-1f, 1f).forEach { side ->
+                    val bx = center.x + side * blushDx
+                    drawLine(
+                        color = blushColor,
+                        start = Offset(bx - blushLen, blushY + canvasSize * 0.006f),
+                        end = Offset(bx + blushLen, blushY - canvasSize * 0.006f),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Dynamic non-circular furry particles (Lissajous paws, rising swaying hearts, twinkling sparkles)
+                if (uiState.visualState == ConnectionVisualState.ONLINE || uiState.visualState == ConnectionVisualState.CONNECTING) {
+                    val pawDotR = (canvasSize * 0.011f).coerceAtLeast(2.dp.toPx())
+                    // Layer 1: Figure-8 / Lissajous weaving paws
+                    for (i in 0 until 3) {
+                        val phase = particlePhase + i * 2.094f
+                        val weaveX = sin(phase.toDouble()).toFloat() * canvasSize * 0.415f
+                        val weaveY = (sin((phase * 2.0).toDouble()).toFloat() * canvasSize * 0.16f) +
+                            (cos((phase * 3.0).toDouble()).toFloat() * canvasSize * 0.045f)
+                        val px = center.x + weaveX
+                        val py = center.y + weaveY + (if (i == 1) -canvasSize * 0.19f else canvasSize * 0.14f)
+                        val alphaWave = (0.35f + 0.42f * ((cos((phase * 2.0).toDouble()).toFloat() + 1f) * 0.5f)) * effectivePulse
+                        val miniColor = activeColor.copy(alpha = alphaWave.coerceIn(0.18f, 0.85f))
+                        val scalePop = 0.85f + 0.35f * ((sin((phase * 3.0).toDouble()).toFloat() + 1f) * 0.5f)
+                        val r = pawDotR * scalePop
+                        drawCircle(color = miniColor, radius = r * 1.25f, center = Offset(px, py))
+                        drawCircle(color = miniColor, radius = r * 0.6f, center = Offset(px - r * 1.1f, py - r * 1.2f))
+                        drawCircle(color = miniColor, radius = r * 0.6f, center = Offset(px, py - r * 1.5f))
+                        drawCircle(color = miniColor, radius = r * 0.6f, center = Offset(px + r * 1.1f, py - r * 1.2f))
+                    }
+
+                    // Layer 2: Floating swaying hearts rising along S-curves
+                    val heartBaseR = (canvasSize * 0.017f).coerceAtLeast(3.5.dp.toPx())
+                    for (i in 0 until 4) {
+                        val life = ((particlePhase / (Math.PI * 2.0).toFloat()) * (if (i % 2 == 0) 2f else 1f) + i * 0.27f) % 1f
+                        val startX = center.x + (if (i % 2 == 0) -1f else 1f) * canvasSize * (0.28f + (i / 2) * 0.11f)
+                        val swayX = sin((life * Math.PI * 3.0 + i * 1.4).toDouble()).toFloat() * canvasSize * 0.055f
+                        val hx = startX + swayX
+                        val hy = center.y + canvasSize * 0.33f - life * canvasSize * 0.68f
+                        val fade = sin((life * Math.PI).toDouble()).toFloat().coerceIn(0f, 1f)
+                        val hs = heartBaseR * (0.65f + 0.55f * fade)
+                        val heartColor = activeColor.copy(alpha = 0.72f * fade * effectivePulse)
+                        val heartPath = Path().apply {
+                            moveTo(hx, hy + hs * 0.9f)
+                            cubicTo(hx - hs * 1.4f, hy + hs * 0.1f, hx - hs * 1.1f, hy - hs * 1.0f, hx, hy - hs * 0.3f)
+                            cubicTo(hx + hs * 1.1f, hy - hs * 1.0f, hx + hs * 1.4f, hy + hs * 0.1f, hx, hy + hs * 0.9f)
+                            close()
+                        }
+                        drawPath(path = heartPath, color = heartColor)
+                    }
+
+                    // Layer 3: Twinkling 4-point sparkles popping at varied spots
+                    val sparkSpots = listOf(
+                        -0.37f to -0.26f,
+                        0.38f to -0.22f,
+                        -0.42f to 0.08f,
+                        0.41f to -0.02f,
+                        -0.28f to 0.35f,
+                        0.22f to -0.39f
+                    )
+                    sparkSpots.forEachIndexed { idx, (xf, yf) ->
+                        val localT = ((particlePhase / (Math.PI * 2.0).toFloat()) * 3f + idx * 0.19f) % 1f
+                        val twinkle = sin((localT * Math.PI).toDouble()).toFloat().coerceIn(0f, 1f)
+                        if (twinkle > 0.06f) {
+                            val sx = center.x + xf * canvasSize
+                            val sy = center.y + yf * canvasSize
+                            val arm = canvasSize * (0.012f + 0.020f * twinkle)
+                            val sc = (if (idx % 2 == 0) activeColor else accentSparkleColor)
+                                .copy(alpha = 0.85f * twinkle)
+                            drawLine(sc, Offset(sx - arm, sy), Offset(sx + arm, sy), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                            drawLine(sc, Offset(sx, sy - arm), Offset(sx, sy + arm), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                            drawCircle(sc, radius = 1.6.dp.toPx() * twinkle, center = Offset(sx, sy))
+                        }
+                    }
+                }
+
+                // Ballistic tap/boop burst with gravity & varied shapes
+                if (burstProgress.value < 0.99f) {
+                    val t = burstProgress.value
+                    val fade = (1f - t) * (1f - t * 0.3f)
+                    val burstR = (canvasSize * 0.014f).coerceAtLeast(3.dp.toPx())
+                    for (i in 0 until 12) {
+                        val angleDeg = -155f + (i * 29f) + (burstCount % 3) * 7f
+                        val rad = Math.toRadians(angleDeg.toDouble())
+                        val speed = canvasSize * (0.30f + (i % 4) * 0.075f)
+                        val vx = cos(rad).toFloat() * speed
+                        val vy = sin(rad).toFloat() * speed - canvasSize * 0.08f
+                        val gravity = canvasSize * 0.52f
+                        val bx = center.x + vx * t
+                        val by = center.y + vy * t + 0.5f * gravity * t * t
+                        val col = (if (i % 3 == 0) accentSparkleColor else activeColor).copy(alpha = fade.coerceIn(0f, 1f))
+                        when (i % 3) {
+                            0 -> {
+                                // Mini heart
+                                val hs = burstR * (1f - t * 0.3f)
+                                val hp = Path().apply {
+                                    moveTo(bx, by + hs * 0.9f)
+                                    cubicTo(bx - hs * 1.4f, by + hs * 0.1f, bx - hs * 1.1f, by - hs * 1.0f, bx, by - hs * 0.3f)
+                                    cubicTo(bx + hs * 1.1f, by - hs * 1.0f, bx + hs * 1.4f, by + hs * 0.1f, bx, by + hs * 0.9f)
+                                    close()
+                                }
+                                drawPath(hp, color = col)
+                            }
+                            1 -> {
+                                // 4-point star
+                                val arm = burstR * 1.35f * (1f - t * 0.25f)
+                                drawLine(col, Offset(bx - arm, by), Offset(bx + arm, by), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                                drawLine(col, Offset(bx, by - arm), Offset(bx, by + arm), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                            }
+                            else -> {
+                                // Mini paw dot
+                                val pr = burstR * 0.72f * (1f - t * 0.35f)
+                                drawCircle(col, radius = pr, center = Offset(bx, by))
+                                drawCircle(col, radius = pr * 0.5f, center = Offset(bx - pr * 0.9f, by - pr * 1.1f))
+                                drawCircle(col, radius = pr * 0.5f, center = Offset(bx + pr * 0.9f, by - pr * 1.1f))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -278,6 +518,51 @@ fun ServerStatusDial(
                         end = Offset(sx, sy + starSize),
                         strokeWidth = 1.8.dp.toPx(),
                         cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            if (uiState.dialCenterGlowEnabled && uiState.visualState != ConnectionVisualState.STOPPED) {
+                val glowStrength = when (uiState.visualState) {
+                    ConnectionVisualState.ONLINE -> 0.24f * effectivePulse
+                    ConnectionVisualState.CONNECTING -> 0.14f
+                    else -> 0.08f
+                }
+                val glowR = canvasSize * 0.34f * ringScale
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            activeColor.copy(alpha = glowStrength),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = glowR
+                    ),
+                    radius = glowR,
+                    center = center
+                )
+            }
+
+            if (uiState.dialPawWatermarkEnabled) {
+                val pawAlpha = if (uiState.visualState == ConnectionVisualState.STOPPED) 0.05f else 0.11f * effectivePulse
+                val pawColor = activeColor.copy(alpha = pawAlpha)
+                val padCenterY = center.y + canvasSize * 0.055f
+                drawOval(
+                    color = pawColor,
+                    topLeft = Offset(center.x - canvasSize * 0.07f, padCenterY - canvasSize * 0.05f),
+                    size = Size(canvasSize * 0.14f, canvasSize * 0.11f)
+                )
+                val pawDotSpecs = listOf(
+                    Triple(-0.085f, -0.045f, 0.025f),
+                    Triple(-0.032f, -0.075f, 0.027f),
+                    Triple(0.032f, -0.075f, 0.027f),
+                    Triple(0.085f, -0.045f, 0.025f)
+                )
+                pawDotSpecs.forEach { (dxF, dyF, rF) ->
+                    drawCircle(
+                        color = pawColor,
+                        radius = canvasSize * rF,
+                        center = Offset(center.x + canvasSize * dxF, padCenterY + canvasSize * dyF)
                     )
                 }
             }
@@ -467,6 +752,224 @@ fun ServerStatusDial(
                     }
                 }
 
+                DialRingStyle.CAT_PAW_TICKS -> {
+                    val tickCount = 24
+                    val stepDeg = 360.0 / tickCount
+                    for (i in 0 until tickCount) {
+                        val lit = (i.toFloat() / tickCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        val deg = -90.0 + i * stepDeg
+                        val rad = Math.toRadians(deg)
+                        val r0 = outerRadius - outerStrokeWidth * 0.35f
+                        val r1 = outerRadius + outerStrokeWidth * 0.35f
+                        drawLine(
+                            color = if (lit) activeColor else trackColor,
+                            start = Offset(center.x + (r0 * cos(rad)).toFloat(), center.y + (r0 * sin(rad)).toFloat()),
+                            end = Offset(center.x + (r1 * cos(rad)).toFloat(), center.y + (r1 * sin(rad)).toFloat()),
+                            strokeWidth = outerStrokeWidth * 0.2f,
+                            cap = StrokeCap.Round
+                        )
+                        if (i % 4 == 0) {
+                            val pawColor = if (lit) activeColor else trackColor
+                            val pawR = outerRadius + outerStrokeWidth * 0.72f
+                            listOf(-4.5, 0.0, 4.5).forEach { offsetDeg ->
+                                val padRad = Math.toRadians(deg + offsetDeg)
+                                val padRadius = if (offsetDeg == 0.0) outerStrokeWidth * 0.16f else outerStrokeWidth * 0.12f
+                                drawCircle(
+                                    color = pawColor,
+                                    radius = padRadius,
+                                    center = Offset(
+                                        center.x + (pawR * cos(padRad)).toFloat(),
+                                        center.y + (pawR * sin(padRad)).toFloat()
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                DialRingStyle.AURORA_DOUBLE -> {
+                    drawCircle(
+                        color = trackColor,
+                        radius = outerRadius,
+                        center = center,
+                        style = Stroke(width = outerStrokeWidth * 0.8f)
+                    )
+                    val innerTraceR = outerRadius - outerStrokeWidth * 0.92f
+                    val traceCount = 12
+                    val traceStep = 360f / traceCount
+                    for (i in 0 until traceCount) {
+                        val lit = (i.toFloat() / traceCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        drawArc(
+                            color = if (lit) activeColor.copy(alpha = 0.65f * effectivePulse) else trackColor.copy(alpha = 0.55f),
+                            startAngle = -90f + i * traceStep,
+                            sweepAngle = traceStep * 0.48f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - innerTraceR, center.y - innerTraceR),
+                            size = Size(innerTraceR * 2f, innerTraceR * 2f),
+                            style = Stroke(width = outerStrokeWidth * 0.24f, cap = StrokeCap.Round)
+                        )
+                    }
+                    if (outerSweep > 0.1f) {
+                        drawArc(
+                            color = activeColor.copy(alpha = 0.22f * effectivePulse),
+                            startAngle = -90f,
+                            sweepAngle = outerSweep,
+                            useCenter = false,
+                            topLeft = outerTopLeft,
+                            size = outerArcSize,
+                            style = Stroke(width = outerStrokeWidth * 1.65f, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = activeColor,
+                            startAngle = -90f,
+                            sweepAngle = outerSweep,
+                            useCenter = false,
+                            topLeft = outerTopLeft,
+                            size = outerArcSize,
+                            style = Stroke(width = outerStrokeWidth * 0.8f, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+
+                DialRingStyle.NEKO_CONSTELLATION -> {
+                    drawCircle(
+                        color = trackColor.copy(alpha = 0.45f),
+                        radius = outerRadius,
+                        center = center,
+                        style = Stroke(width = outerStrokeWidth * 0.28f)
+                    )
+                    val nodeCount = 6
+                    val pts = (0 until nodeCount).map { i ->
+                        val rad = Math.toRadians(-90.0 + i * (360.0 / nodeCount))
+                        val rScale = if (i % 2 == 0) 1.02f else 0.94f
+                        Offset(
+                            center.x + (outerRadius * rScale * cos(rad)).toFloat(),
+                            center.y + (outerRadius * rScale * sin(rad)).toFloat()
+                        )
+                    }
+                    for (i in 0 until nodeCount) {
+                        val lit = (i.toFloat() / nodeCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        val startPt = pts[i]
+                        val endPt = pts[(i + 1) % nodeCount]
+                        if (lit) {
+                            drawLine(
+                                color = activeColor.copy(alpha = 0.24f * effectivePulse),
+                                start = startPt,
+                                end = endPt,
+                                strokeWidth = outerStrokeWidth * 0.95f,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        drawLine(
+                            color = if (lit) activeColor else trackColor,
+                            start = startPt,
+                            end = endPt,
+                            strokeWidth = outerStrokeWidth * 0.42f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    pts.forEachIndexed { i, pt ->
+                        val lit = (i.toFloat() / nodeCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        if (lit) {
+                            drawCircle(
+                                color = activeColor.copy(alpha = 0.28f * effectivePulse),
+                                radius = outerStrokeWidth * 0.68f,
+                                center = pt
+                            )
+                        }
+                        drawCircle(
+                            color = if (lit) activeColor else trackColor,
+                            radius = outerStrokeWidth * 0.36f,
+                            center = pt
+                        )
+                    }
+                }
+
+                DialRingStyle.HEX_GRID -> {
+                    val blockCount = 12
+                    val stepDeg = 360f / blockCount
+                    val blockSweep = stepDeg * 0.72f
+                    for (i in 0 until blockCount) {
+                        val startDeg = -90f + i * stepDeg
+                        val lit = (i.toFloat() / blockCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        if (lit) {
+                            drawArc(
+                                color = activeColor.copy(alpha = 0.18f * effectivePulse),
+                                startAngle = startDeg,
+                                sweepAngle = blockSweep,
+                                useCenter = false,
+                                topLeft = outerTopLeft,
+                                size = outerArcSize,
+                                style = Stroke(width = outerStrokeWidth * 1.28f, cap = StrokeCap.Butt)
+                            )
+                        }
+                        drawArc(
+                            color = if (lit) activeColor else trackColor,
+                            startAngle = startDeg,
+                            sweepAngle = blockSweep,
+                            useCenter = false,
+                            topLeft = outerTopLeft,
+                            size = outerArcSize,
+                            style = Stroke(width = outerStrokeWidth * 0.9f, cap = StrokeCap.Butt)
+                        )
+                    }
+                }
+
+                DialRingStyle.SONAR_RIPPLE -> {
+                    listOf(1.06f, 0.94f, 0.82f).forEachIndexed { idx, scale ->
+                        val r = outerRadius * scale
+                        drawCircle(
+                            color = trackColor.copy(alpha = 0.7f - idx * 0.18f),
+                            radius = r,
+                            center = center,
+                            style = Stroke(width = outerStrokeWidth * (if (idx == 0) 0.56f else 0.34f))
+                        )
+                        if (outerSweep > 0.1f) {
+                            drawArc(
+                                color = activeColor.copy(alpha = (0.95f - idx * 0.28f) * effectivePulse),
+                                startAngle = -90f,
+                                sweepAngle = outerSweep,
+                                useCenter = false,
+                                topLeft = Offset(center.x - r, center.y - r),
+                                size = Size(r * 2f, r * 2f),
+                                style = Stroke(
+                                    width = outerStrokeWidth * (if (idx == 0) 0.56f else 0.34f),
+                                    cap = StrokeCap.Round
+                                )
+                            )
+                        }
+                    }
+                }
+
+                DialRingStyle.SOLAR_FLARE -> {
+                    val rayCount = 28
+                    val stepDeg = 360.0 / rayCount
+                    for (i in 0 until rayCount) {
+                        val lit = (i.toFloat() / rayCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        val isLong = i % 2 == 0
+                        val rad = Math.toRadians(-90.0 + i * stepDeg)
+                        val r0 = outerRadius - outerStrokeWidth * 0.28f
+                        val r1 = outerRadius + outerStrokeWidth * (if (isLong) 0.65f else 0.32f)
+                        drawLine(
+                            color = if (lit) {
+                                activeColor.copy(alpha = if (isLong) 1f else 0.75f * effectivePulse)
+                            } else {
+                                trackColor
+                            },
+                            start = Offset(
+                                center.x + (r0 * cos(rad)).toFloat(),
+                                center.y + (r0 * sin(rad)).toFloat()
+                            ),
+                            end = Offset(
+                                center.x + (r1 * cos(rad)).toFloat(),
+                                center.y + (r1 * sin(rad)).toFloat()
+                            ),
+                            strokeWidth = outerStrokeWidth * (if (isLong) 0.26f else 0.16f),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
                 DialRingStyle.CLASSIC,
                 DialRingStyle.SLIM,
                 DialRingStyle.SOFT_HALO -> {
@@ -513,6 +1016,12 @@ fun ServerStatusDial(
                 DialRingStyle.PAW_CROWN -> 8f / 320f
                 DialRingStyle.COSMIC_NEBULA -> 7f / 320f
                 DialRingStyle.HEARTBEAT_RING -> 7f / 320f
+                DialRingStyle.CAT_PAW_TICKS -> 7f / 320f
+                DialRingStyle.AURORA_DOUBLE -> 7.5f / 320f
+                DialRingStyle.NEKO_CONSTELLATION -> 7f / 320f
+                DialRingStyle.HEX_GRID -> 7.5f / 320f
+                DialRingStyle.SONAR_RIPPLE -> 6.5f / 320f
+                DialRingStyle.SOLAR_FLARE -> 7f / 320f
             }
             val innerStrokeWidth = canvasSize * innerStrokeFactor * ringScale
             val innerTopLeft = Offset(center.x - innerRadius, center.y - innerRadius)
@@ -534,6 +1043,12 @@ fun ServerStatusDial(
                 DialRingStyle.PAW_CROWN -> 0.36f
                 DialRingStyle.COSMIC_NEBULA -> 0.36f
                 DialRingStyle.HEARTBEAT_RING -> 0.30f
+                DialRingStyle.CAT_PAW_TICKS -> 0.28f
+                DialRingStyle.AURORA_DOUBLE -> 0.38f
+                DialRingStyle.NEKO_CONSTELLATION -> 0.36f
+                DialRingStyle.HEX_GRID -> 0.30f
+                DialRingStyle.SONAR_RIPPLE -> 0.38f
+                DialRingStyle.SOLAR_FLARE -> 0.34f
             }
 
             segmentSpecs.forEach { (startAngle, sweepAngle, litProgress) ->
@@ -587,15 +1102,27 @@ fun ServerStatusDial(
             ) {
                 when (state) {
                     ConnectionVisualState.OFFLINE -> {
+                        val title = when {
+                            uiState.furryModeEnabled -> "Napping"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_offline_title)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "OFF"
+                            else -> "Nap"
+                        }
+                        val sub = when {
+                            uiState.furryModeEnabled -> "Zzz… no link T_T"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_offline_subtitle)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "No link"
+                            else -> "Zzz…"
+                        }
                         Text(
-                            text = stringResource(R.string.status_offline_title),
+                            text = title,
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = stringResource(R.string.status_offline_subtitle),
+                            text = sub,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -603,15 +1130,27 @@ fun ServerStatusDial(
                     }
 
                     ConnectionVisualState.CONNECTING -> {
+                        val title = when {
+                            uiState.furryModeEnabled -> "Sniff…"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_connecting_title)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "SYNC"
+                            else -> "Sniff"
+                        }
+                        val sub = when {
+                            uiState.furryModeEnabled -> "Tracking Wi-Fi"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_connecting_subtitle)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "Pinging"
+                            else -> "Checking…"
+                        }
                         Text(
-                            text = stringResource(R.string.status_connecting_title),
+                            text = title,
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = stringResource(R.string.status_connecting_subtitle),
+                            text = sub,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -619,22 +1158,40 @@ fun ServerStatusDial(
                     }
 
                     ConnectionVisualState.ONLINE -> {
+                        if (uiState.furryModeEnabled || uiState.statusLabelMode != StatusLabelMode.COMPACT) {
+                            Text(
+                                text = when {
+                                    uiState.furryModeEnabled -> "~purr purr~"
+                                    uiState.statusLabelMode == StatusLabelMode.CAT -> "Mewo"
+                                    else -> stringResource(R.string.status_online_eyebrow)
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                        val title = when {
+                            uiState.furryModeEnabled -> "OwO"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_online_title)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "OK"
+                            else -> "Purr!"
+                        }
+                        val sub = when {
+                            uiState.furryModeEnabled -> "Paw-fect link :3"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_online_subtitle)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "Live"
+                            else -> "Happy link"
+                        }
                         Text(
-                            text = stringResource(R.string.status_online_eyebrow),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.status_online_title),
+                            text = title,
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.status_online_subtitle),
+                            text = sub,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -642,15 +1199,27 @@ fun ServerStatusDial(
                     }
 
                     ConnectionVisualState.STOPPED -> {
+                        val title = when {
+                            uiState.furryModeEnabled -> "Sleepy"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_stopped_title)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "IDLE"
+                            else -> "Asleep"
+                        }
+                        val sub = when {
+                            uiState.furryModeEnabled -> "Boop to wake :3"
+                            uiState.statusLabelMode == StatusLabelMode.CLASSIC -> stringResource(R.string.status_stopped_subtitle)
+                            uiState.statusLabelMode == StatusLabelMode.COMPACT -> "Paused"
+                            else -> "Tap to wake"
+                        }
                         Text(
-                            text = stringResource(R.string.status_stopped_title),
+                            text = title,
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = stringResource(R.string.status_stopped_subtitle),
+                            text = sub,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

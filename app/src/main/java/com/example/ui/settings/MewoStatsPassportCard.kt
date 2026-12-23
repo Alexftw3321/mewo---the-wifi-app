@@ -45,7 +45,9 @@ private val CAT_FORTUNES = listOf(
     "Tonight's moon favors double-jump high scores.",
     "Your Wi-Fi channels look extra fluffy and clear.",
     "A purring cat beside the router boosts morale +100%.",
-    "Play three piano notes to summon cosmic focus."
+    "Play three piano notes to summon cosmic focus.",
+    "Golden koi bring extra luck when the pond sparkles.",
+    "Take one deep whisker breath between pings for calm vibes."
 )
 
 @Composable
@@ -98,6 +100,8 @@ fun MewoStatsPassportCard(
                 stringResource(R.string.mewo_passport_label_memory) to "${appSettings.memoryBestStreak}",
                 stringResource(R.string.mewo_passport_label_piano) to "${appSettings.pianoNotesPlayed}",
                 stringResource(R.string.mewo_passport_label_beats) to "${appSettings.bongoBeatsPlayed}",
+                stringResource(R.string.mewo_passport_label_fish) to "${appSettings.fishBestScore}",
+                stringResource(R.string.mewo_passport_label_mouse) to "${appSettings.mouseBestScore}",
                 stringResource(R.string.mewo_passport_label_peak_wifi) to "${liveSnapshot.peakWifiMbps} Mbps"
             )
 

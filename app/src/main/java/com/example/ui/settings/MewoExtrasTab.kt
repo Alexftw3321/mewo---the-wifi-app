@@ -103,6 +103,8 @@ fun MewoExtrasTabContent(
     onUpdateTreatSleepSchedule: (Int, Int) -> Unit,
     onRecordLaserScore: (Int) -> Unit,
     onRecordJumpScore: (Int) -> Unit,
+    onRecordFishScore: (Int) -> Unit,
+    onRecordMouseScore: (Int) -> Unit,
     onRecordMemoryStreak: (Int) -> Unit,
     onRecordBongoBeats: (Int) -> Unit,
     onToggleTurboLaser: (Boolean) -> Unit,
@@ -147,6 +149,16 @@ fun MewoExtrasTabContent(
         onRecordScore = onRecordJumpScore
     )
 
+    MewoFishCatchCard(
+        bestScore = appSettings.fishBestScore,
+        onRecordScore = onRecordFishScore
+    )
+
+    MewoMouseChaseCard(
+        bestScore = appSettings.mouseBestScore,
+        onRecordScore = onRecordMouseScore
+    )
+
     MewoLaserChaseCard(
         bestScore = appSettings.laserBestScore,
         turboLaserEnabled = appSettings.turboLaserEnabled,
@@ -170,6 +182,10 @@ fun MewoExtrasTabContent(
     )
 
     MewoSleepMixerCard()
+
+    MewoFocusTimerCard()
+
+    MewoTranslatorCard()
 
     MewoSoundboardCard()
 

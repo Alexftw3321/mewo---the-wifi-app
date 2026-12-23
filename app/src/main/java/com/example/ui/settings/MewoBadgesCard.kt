@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +18,10 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
@@ -26,11 +29,16 @@ import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Water
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,10 +50,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.BongoSound
 import com.example.audio.MewoAudioPlayer
 import com.example.audio.MewoSound
 import com.example.badges.BadgeUnlocks
 import com.example.badges.MewoBadgeId
+import com.example.badges.PianoVoice
 
 private fun iconForBadge(badge: MewoBadgeId): ImageVector = when (badge) {
     MewoBadgeId.FIRST_PET -> Icons.Outlined.Pets
@@ -60,6 +70,23 @@ private fun iconForBadge(badge: MewoBadgeId): ImageVector = when (badge) {
     MewoBadgeId.MEMORY_GENIUS -> Icons.Outlined.Psychology
     MewoBadgeId.WHISKER_JUMPER -> Icons.Outlined.StarOutline
     MewoBadgeId.DRUMMER_PAW -> Icons.Outlined.SportsEsports
+    MewoBadgeId.COLOR_COLLECTOR -> Icons.Outlined.Palette
+    MewoBadgeId.FISH_ANGLER -> Icons.Outlined.Water
+    MewoBadgeId.MOUSE_HUNTER -> Icons.Outlined.GridView
+}
+
+private fun playBadgePreviewAudio(badge: MewoBadgeId) {
+    when (badge) {
+        MewoBadgeId.PIANO_MAESTRO -> MewoAudioPlayer.playPianoNote(523.25f, 260L, PianoVoice.PURR_ORGAN)
+        MewoBadgeId.LASER_POUNCER -> MewoAudioPlayer.playPianoNote(659.25f, 240L, PianoVoice.CHIP_ARCADE)
+        MewoBadgeId.MEMORY_GENIUS -> MewoAudioPlayer.playPianoNote(783.99f, 260L, PianoVoice.MEOW_SYNTH)
+        MewoBadgeId.NETWORK_EXPLORER -> MewoAudioPlayer.playOnlineChime()
+        MewoBadgeId.DRUMMER_PAW -> MewoAudioPlayer.playBongo(BongoSound.SPARKLE_BELL)
+        MewoBadgeId.COLOR_COLLECTOR,
+        MewoBadgeId.FISH_ANGLER,
+        MewoBadgeId.MOUSE_HUNTER -> MewoAudioPlayer.playSound(MewoSound.CHIRP)
+        else -> MewoAudioPlayer.playSound(MewoSound.MRRP)
+    }
 }
 
 @Composable
@@ -69,6 +96,8 @@ fun MewoBadgesCard(
     val haptics = LocalHapticFeedback.current
     val badges = MewoBadgeId.entries
     val unlockedCount = badges.count { BadgeUnlocks.isBadgeUnlocked(it, unlockedBadgeIds) }
+    var previewBadge by remember { mutableStateOf<MewoBadgeId?>(null) }
+    val activePreviewBadge = previewBadge?.takeIf { !BadgeUnlocks.isBadgeUnlocked(it, unlockedBadgeIds) }
 
     Surface(
         modifier = Modifier
@@ -114,6 +143,25 @@ fun MewoBadgesCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            AnimatedVisibility(visible = activePreviewBadge != null) {
+                val preview = activePreviewBadge
+                if (preview != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.mewo_badge_preview_hint,
+                            preview.title,
+                            preview.rewardSummary,
+                            preview.requirement
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .testTag("mewo_badge_preview_banner")
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             badges.chunked(2).forEachIndexed { rowIndex, rowItems ->
@@ -124,25 +172,35 @@ fun MewoBadgesCard(
                 ) {
                     rowItems.forEach { badge ->
                         val unlocked = BadgeUnlocks.isBadgeUnlocked(badge, unlockedBadgeIds)
+                        val isPreviewing = !unlocked && activePreviewBadge == badge
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 84.dp)
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable(
-                                    enabled = unlocked,
                                     role = Role.Button,
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        MewoAudioPlayer.playSound(MewoSound.CHIRP)
+                                        if (unlocked) {
+                                            previewBadge = null
+                                            MewoAudioPlayer.playSound(MewoSound.CHIRP)
+                                        } else {
+                                            previewBadge = if (previewBadge == badge) null else badge
+                                            playBadgePreviewAudio(badge)
+                                        }
                                     }
                                 )
                                 .testTag("mewo_badge_${badge.id}"),
                             shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.background,
                             border = BorderStroke(
-                                width = if (unlocked) 1.5.dp else 1.dp,
-                                color = if (unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                width = if (unlocked || isPreviewing) 1.5.dp else 1.dp,
+                                color = if (unlocked || isPreviewing) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                }
                             )
                         ) {
                             Row(
@@ -151,9 +209,9 @@ fun MewoBadgesCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (unlocked) iconForBadge(badge) else Icons.Outlined.Lock,
+                                    imageVector = if (unlocked || isPreviewing) iconForBadge(badge) else Icons.Outlined.Lock,
                                     contentDescription = null,
-                                    tint = if (unlocked) {
+                                    tint = if (unlocked || isPreviewing) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -166,7 +224,7 @@ fun MewoBadgesCard(
                                     Text(
                                         text = badge.title,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (unlocked) {
+                                        color = if (unlocked || isPreviewing) {
                                             MaterialTheme.colorScheme.onSurface
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -181,7 +239,7 @@ fun MewoBadgesCard(
                                     Text(
                                         text = badge.rewardSummary,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (unlocked) {
+                                        color = if (unlocked || isPreviewing) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)

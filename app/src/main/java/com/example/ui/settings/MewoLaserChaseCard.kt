@@ -79,10 +79,13 @@ fun MewoLaserChaseCard(
     var burstAlpha by remember { mutableFloatStateOf(0f) }
     var burstXFraction by remember { mutableFloatStateOf(0.5f) }
     var burstYFraction by remember { mutableFloatStateOf(0.5f) }
+    var previewTurbo by remember { mutableStateOf(false) }
+    var startedAsLockedTest by remember { mutableStateOf(false) }
     var showTurboLockHint by remember { mutableStateOf(false) }
 
     val turboUnlocked = BadgeUnlocks.isTurboLaserUnlocked(unlockedBadgeIds)
-    val effectiveTurbo = turboUnlocked && turboLaserEnabled
+    val isTestingLockedTurbo = !turboUnlocked && previewTurbo
+    val effectiveTurbo = (turboUnlocked && turboLaserEnabled) || isTestingLockedTurbo
     val currentTurbo by rememberUpdatedState(effectiveTurbo)
 
     LaunchedEffect(phase) {
@@ -103,7 +106,9 @@ fun MewoLaserChaseCard(
             }
         }
         if (isActive) {
-            onRecordScore(score)
+            if (!startedAsLockedTest) {
+                onRecordScore(score)
+            }
             phase = LaserGamePhase.FINISHED
         }
     }
@@ -171,6 +176,7 @@ fun MewoLaserChaseCard(
                 FilterChip(
                     selected = !effectiveTurbo,
                     onClick = {
+                        previewTurbo = false
                         showTurboLockHint = false
                         onToggleTurboLaser(false)
                     },
@@ -195,15 +201,18 @@ fun MewoLaserChaseCard(
                     modifier = Modifier.minimumInteractiveComponentSize()
                 )
 
+                val savedTurboSelected = turboUnlocked && turboLaserEnabled
                 FilterChip(
-                    selected = effectiveTurbo,
+                    selected = savedTurboSelected,
                     onClick = {
                         if (turboUnlocked) {
+                            previewTurbo = false
                             showTurboLockHint = false
                             onToggleTurboLaser(true)
                         } else {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showTurboLockHint = true
+                            previewTurbo = !previewTurbo
+                            showTurboLockHint = previewTurbo
                         }
                     },
                     leadingIcon = if (!turboUnlocked) {
@@ -222,14 +231,22 @@ fun MewoLaserChaseCard(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = if (isTestingLockedTurbo) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        },
+                        labelColor = if (isTestingLockedTurbo) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
-                        selected = effectiveTurbo,
+                        selected = savedTurboSelected || isTestingLockedTurbo,
                         borderColor = MaterialTheme.colorScheme.outline,
                         selectedBorderColor = MaterialTheme.colorScheme.primary
                     ),
@@ -239,17 +256,23 @@ fun MewoLaserChaseCard(
                 )
             }
 
-            AnimatedVisibility(visible = showTurboLockHint && !turboUnlocked) {
-                Text(
-                    text = stringResource(
-                        R.string.badge_locked_hint,
-                        MewoBadgeId.LASER_CHAMPION.title,
-                        MewoBadgeId.LASER_CHAMPION.requirement
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+            AnimatedVisibility(visible = (showTurboLockHint || isTestingLockedTurbo) && !turboUnlocked) {
+                Column(modifier = Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.mewo_laser_testing_turbo),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.badge_locked_hint,
+                            MewoBadgeId.LASER_CHAMPION.title,
+                            MewoBadgeId.LASER_CHAMPION.requirement
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -367,6 +390,7 @@ fun MewoLaserChaseCard(
                 Button(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        startedAsLockedTest = isTestingLockedTurbo
                         dotXFraction = Random.nextFloat() * 0.68f + 0.16f
                         dotYFraction = Random.nextFloat() * 0.62f + 0.19f
                         phase = LaserGamePhase.RUNNING

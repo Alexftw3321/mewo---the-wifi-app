@@ -142,4 +142,27 @@ class MewoAudioPlayerTest {
         assertTrue(!MewoAudioPlayer.ambientState.value.isPlaying)
         assertTrue(MewoAudioPlayer.ambientState.value.secondsLeft == 0)
     }
+
+    @Test
+    fun nyanCatMelodyStepsSynthesizeCleanly() {
+        val steps = com.example.ui.settings.NYAN_CAT_MELODY
+        assertTrue(steps.size >= 30)
+        // Verify opening motif starts with D#5 -> E5 -> F#5 -> B5
+        assertTrue(abs(steps[0].freqHz - 622.25f) < 0.1f)
+        assertTrue(abs(steps[1].freqHz - 659.25f) < 0.1f)
+        assertTrue(abs(steps[2].freqHz - 739.99f) < 0.1f)
+        assertTrue(abs(steps[3].freqHz - 987.77f) < 0.1f)
+        steps.forEach { step ->
+            assertTrue(step.keyIndex in 0..7)
+            assertTrue(step.durationMs in 80L..400L)
+            assertTrue(step.delayMs >= step.durationMs)
+            val pcm = MewoAudioPlayer.synthesizePianoNote(
+                freqHz = step.freqHz,
+                durationMs = step.durationMs,
+                voice = com.example.badges.PianoVoice.MEOW_SYNTH
+            )
+            assertTrue(pcm.isNotEmpty())
+            assertTrue(pcm.maxOf { abs(it.toInt()) } > 8000)
+        }
+    }
 }

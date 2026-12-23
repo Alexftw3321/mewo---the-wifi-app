@@ -296,7 +296,7 @@ class ServerMonitorRepository(
                     return@collectLatest
                 }
                 evaluateConnection(showConnectingIfOffline = activeWifiNetwork != null)
-                val pollDelayMs = settings.pingIntervalSeconds.coerceIn(3, 60) * 1000L
+                val pollDelayMs = settings.pingIntervalSeconds.coerceIn(1, 120) * 1000L
                 while (isActive && isMonitoringActive()) {
                     delay(pollDelayMs)
                     evaluateConnection(showConnectingIfOffline = false)
@@ -340,6 +340,20 @@ class ServerMonitorRepository(
             return
         }
         triggerEvaluation(showConnectingIfOffline = true)
+    }
+
+    fun resetSessionStats() {
+        synchronized(stateLock) {
+            _liveState.update { current ->
+                current.copy(
+                    recentPingHistory = emptyList(),
+                    totalPingsSent = 0,
+                    successfulPings = 0,
+                    peakWifiMbps = if (current.visualState == ConnectionVisualState.ONLINE) current.wifiSpeedMbps else 0,
+                    onlineSinceEpochMs = if (current.visualState == ConnectionVisualState.ONLINE) System.currentTimeMillis() else null
+                )
+            }
+        }
     }
 
     suspend fun probeAllEndpoints(): List<Pair<PingTarget, PingResult>> = coroutineScope {
@@ -462,6 +476,14 @@ class ServerMonitorRepository(
         evalMutex.withLock {
             if (!isMonitoringActive()) return
             val settings = settingsFlow.value
+            if (settings.devForceOffline) {
+                enterOfflineState(
+                    shouldFlashDisconnect = true,
+                    detail = "Dev Override: Forced Offline",
+                    recordFailureSample = true
+                )
+                return
+            }
             val wifiNetwork = activeWifiNetwork ?: findExistingWifiNetwork().also {
                 activeWifiNetwork = it
             }
@@ -496,6 +518,15 @@ class ServerMonitorRepository(
                 return
             }
 
+            if (settings.devFlakyMode && kotlin.random.Random.nextInt(100) < 50) {
+                enterOfflineState(
+                    shouldFlashDisconnect = true,
+                    detail = "Dev Override: Simulated Packet Drop",
+                    recordFailureSample = true
+                )
+                return
+            }
+
             if (!pingResult.ok) {
                 enterOfflineState(
                     shouldFlashDisconnect = true,
@@ -503,6 +534,12 @@ class ServerMonitorRepository(
                     recordFailureSample = true
                 )
                 return
+            }
+
+            val reportedLatency = if (settings.devFlakyMode) {
+                (pingResult.latencyMs ?: 20L) + kotlin.random.Random.nextLong(140L, 380L)
+            } else {
+                pingResult.latencyMs
             }
 
             isWifiAssociating = false
@@ -518,8 +555,8 @@ class ServerMonitorRepository(
             )
             enterOnlineState(
                 speedMbps = speedMbps,
-                latencyMs = pingResult.latencyMs,
-                detail = pingResult.detail,
+                latencyMs = reportedLatency,
+                detail = if (settings.devFlakyMode) "Flaky Mode • ${pingResult.detail}" else pingResult.detail,
                 radioDetails = radioDetails
             )
         }

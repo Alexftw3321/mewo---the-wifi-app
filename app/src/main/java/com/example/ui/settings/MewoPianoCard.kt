@@ -47,12 +47,20 @@ import com.example.audio.MewoAudioPlayer
 import com.example.badges.BadgeUnlocks
 import com.example.badges.MewoBadgeId
 import com.example.badges.PianoVoice
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class CatPianoKey(
     val label: String,
     val freqHz: Float
+)
+
+internal data class MelodyStep(
+    val keyIndex: Int,
+    val freqHz: Float,
+    val durationMs: Long,
+    val delayMs: Long
 )
 
 private val CAT_PIANO_KEYS = listOf(
@@ -68,7 +76,48 @@ private val CAT_PIANO_KEYS = listOf(
 
 private val LULLABY_SEQUENCE = listOf(0, 2, 3, 5, 4, 3, 2, 0)
 private val WALTZ_SEQUENCE = listOf(0, 2, 3, 4, 5, 7, 6, 5, 4, 3, 2, 0)
-private val NYAN_SEQUENCE = listOf(3, 4, 5, 7, 5, 6, 5, 4, 3, 2, 3, 4, 5, 4, 3, 2)
+private val SWING_SEQUENCE = listOf(0, 2, 4, 5, 7, 5, 4, 2, 3, 4, 5, 3, 2, 0)
+
+// Authentic opening bars of Nyan Cat (B major, ~142 BPM)
+internal val NYAN_CAT_MELODY: List<MelodyStep> = listOf(
+    // Bar 1: D#5 E5 F#5 B5 | D#5 E5 F#5 B5 C#6 D#6 C#6 A#5 B5
+    MelodyStep(1, 622.25f, 98L, 105L),
+    MelodyStep(2, 659.25f, 98L, 105L),
+    MelodyStep(3, 739.99f, 195L, 210L),
+    MelodyStep(5, 987.77f, 195L, 210L),
+    MelodyStep(1, 622.25f, 98L, 105L),
+    MelodyStep(2, 659.25f, 98L, 105L),
+    MelodyStep(3, 739.99f, 98L, 105L),
+    MelodyStep(5, 987.77f, 98L, 105L),
+    MelodyStep(6, 1108.73f, 98L, 105L),
+    MelodyStep(7, 1244.51f, 98L, 105L),
+    MelodyStep(6, 1108.73f, 98L, 105L),
+    MelodyStep(4, 932.33f, 98L, 105L),
+    MelodyStep(5, 987.77f, 195L, 210L),
+    // Bar 2: F#5 D#5 E5 F#5 B5 | C#6 A#5 B5 C#6 E6 D#6 E6 C#6
+    MelodyStep(3, 739.99f, 195L, 210L),
+    MelodyStep(1, 622.25f, 98L, 105L),
+    MelodyStep(2, 659.25f, 98L, 105L),
+    MelodyStep(3, 739.99f, 195L, 210L),
+    MelodyStep(5, 987.77f, 195L, 210L),
+    MelodyStep(6, 1108.73f, 98L, 105L),
+    MelodyStep(4, 932.33f, 98L, 105L),
+    MelodyStep(5, 987.77f, 98L, 105L),
+    MelodyStep(6, 1108.73f, 98L, 105L),
+    MelodyStep(7, 1318.51f, 98L, 105L),
+    MelodyStep(6, 1244.51f, 98L, 105L),
+    MelodyStep(7, 1318.51f, 98L, 105L),
+    MelodyStep(5, 1108.73f, 98L, 105L),
+    // First hook phrase & tonic landing: F#5 G#5 D#5 D#5 E5 D5 C#5 B4
+    MelodyStep(3, 739.99f, 195L, 210L),
+    MelodyStep(4, 830.61f, 195L, 210L),
+    MelodyStep(1, 622.25f, 195L, 210L),
+    MelodyStep(1, 622.25f, 98L, 105L),
+    MelodyStep(2, 659.25f, 98L, 105L),
+    MelodyStep(1, 587.33f, 98L, 105L),
+    MelodyStep(0, 554.37f, 98L, 105L),
+    MelodyStep(0, 493.88f, 320L, 340L)
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +132,9 @@ fun MewoPianoCard(
     val scope = rememberCoroutineScope()
     var activeKeyIndex by remember { mutableIntStateOf(-1) }
     var isPlayingSong by remember { mutableStateOf(false) }
+    var isTestingLockedSong by remember { mutableStateOf(false) }
+    var songJob by remember { mutableStateOf<Job?>(null) }
+    var previewVoice by remember { mutableStateOf<PianoVoice?>(null) }
     var lockedPromptBadge by remember { mutableStateOf<MewoBadgeId?>(null) }
 
     val activeVoice = if (BadgeUnlocks.isPianoVoiceUnlocked(selectedVoice, unlockedBadgeIds)) {
@@ -90,8 +142,63 @@ fun MewoPianoCard(
     } else {
         PianoVoice.BELL_CHIME
     }
+    val activePreviewVoice = previewVoice?.takeIf {
+        !BadgeUnlocks.isPianoVoiceUnlocked(it, unlockedBadgeIds)
+    }
+    val effectiveVoice = activePreviewVoice ?: activeVoice
     val waltzUnlocked = BadgeUnlocks.isPianoWaltzUnlocked(unlockedBadgeIds)
     val nyanUnlocked = BadgeUnlocks.isPianoNyanUnlocked(unlockedBadgeIds)
+
+    fun playSteps(
+        steps: List<MelodyStep>,
+        isLockedSong: Boolean,
+        requiredBadge: MewoBadgeId?
+    ) {
+        if (isPlayingSong) return
+        songJob?.cancel()
+        lockedPromptBadge = requiredBadge ?: activePreviewVoice?.let {
+            BadgeUnlocks.requiredBadgeForPianoVoice(it)
+        }
+        isTestingLockedSong = isLockedSong
+        isPlayingSong = true
+        val countNotes = !isLockedSong && activePreviewVoice == null
+        songJob = scope.launch {
+            try {
+                steps.forEach { step ->
+                    activeKeyIndex = step.keyIndex
+                    if (countNotes) onNotePlayed(1)
+                    MewoAudioPlayer.playPianoNote(
+                        step.freqHz,
+                        step.durationMs,
+                        effectiveVoice
+                    )
+                    delay(step.delayMs)
+                }
+            } finally {
+                activeKeyIndex = -1
+                isPlayingSong = false
+                isTestingLockedSong = false
+            }
+        }
+    }
+
+    fun playMelody(
+        sequence: List<Int>,
+        isLockedSong: Boolean,
+        requiredBadge: MewoBadgeId?,
+        noteDurationAt: (Int) -> Long,
+        stepDelayAt: (Int) -> Long
+    ) {
+        val steps = sequence.mapIndexed { step, idx ->
+            MelodyStep(
+                keyIndex = idx,
+                freqHz = CAT_PIANO_KEYS[idx].freqHz,
+                durationMs = noteDurationAt(step),
+                delayMs = stepDelayAt(step)
+            )
+        }
+        playSteps(steps, isLockedSong, requiredBadge)
+    }
 
     Surface(
         modifier = Modifier
@@ -146,15 +253,24 @@ fun MewoPianoCard(
                     val unlocked = BadgeUnlocks.isPianoVoiceUnlocked(voice, unlockedBadgeIds)
                     val requiredBadge = BadgeUnlocks.requiredBadgeForPianoVoice(voice)
                     val isSelected = voice == activeVoice && unlocked
+                    val isTestingVoice = !unlocked && activePreviewVoice == voice
                     FilterChip(
                         selected = isSelected,
                         onClick = {
                             if (unlocked) {
-                                lockedPromptBadge = null
+                                previewVoice = null
+                                if (!isTestingLockedSong) lockedPromptBadge = null
                                 onSelectVoice(voice)
                             } else {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                lockedPromptBadge = requiredBadge
+                                if (activePreviewVoice == voice) {
+                                    previewVoice = null
+                                    if (!isTestingLockedSong) lockedPromptBadge = null
+                                } else {
+                                    previewVoice = voice
+                                    lockedPromptBadge = requiredBadge
+                                    MewoAudioPlayer.playPianoNote(523.25f, 260L, voice)
+                                }
                             }
                         },
                         leadingIcon = if (!unlocked) {
@@ -173,14 +289,22 @@ fun MewoPianoCard(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = if (isTestingVoice) {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.background
+                            },
+                            labelColor = if (isTestingVoice) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
-                            selected = isSelected,
+                            selected = isSelected || isTestingVoice,
                             borderColor = MaterialTheme.colorScheme.outline,
                             selectedBorderColor = MaterialTheme.colorScheme.primary
                         ),
@@ -191,15 +315,32 @@ fun MewoPianoCard(
                 }
             }
 
-            AnimatedVisibility(visible = lockedPromptBadge != null) {
-                val req = lockedPromptBadge
-                if (req != null) {
-                    Text(
-                        text = stringResource(R.string.badge_locked_hint, req.title, req.requirement),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+            AnimatedVisibility(visible = activePreviewVoice != null || lockedPromptBadge != null || isTestingLockedSong) {
+                Column(modifier = Modifier.padding(top = 6.dp)) {
+                    if (activePreviewVoice != null) {
+                        Text(
+                            text = stringResource(R.string.mewo_piano_testing_voice, activePreviewVoice.displayName),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (isTestingLockedSong) {
+                        Text(
+                            text = stringResource(R.string.mewo_piano_testing_song),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    val req = lockedPromptBadge ?: activePreviewVoice?.let {
+                        BadgeUnlocks.requiredBadgeForPianoVoice(it)
+                    }
+                    if (req != null) {
+                        Text(
+                            text = stringResource(R.string.badge_locked_hint, req.title, req.requirement),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -218,8 +359,10 @@ fun MewoPianoCard(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeKeyIndex = keyIndex
-                                onNotePlayed(1)
-                                MewoAudioPlayer.playPianoNote(key.freqHz, 260L, activeVoice)
+                                if (activePreviewVoice == null) {
+                                    onNotePlayed(1)
+                                }
+                                MewoAudioPlayer.playPianoNote(key.freqHz, 260L, effectiveVoice)
                                 scope.launch {
                                     delay(160L)
                                     if (activeKeyIndex == keyIndex) activeKeyIndex = -1
@@ -265,22 +408,13 @@ fun MewoPianoCard(
             ) {
                 OutlinedButton(
                     onClick = {
-                        if (isPlayingSong) return@OutlinedButton
-                        lockedPromptBadge = null
-                        isPlayingSong = true
-                        scope.launch {
-                            try {
-                                for (idx in LULLABY_SEQUENCE) {
-                                    activeKeyIndex = idx
-                                    onNotePlayed(1)
-                                    MewoAudioPlayer.playPianoNote(CAT_PIANO_KEYS[idx].freqHz, 260L, activeVoice)
-                                    delay(280L)
-                                }
-                            } finally {
-                                activeKeyIndex = -1
-                                isPlayingSong = false
-                            }
-                        }
+                        playMelody(
+                            sequence = LULLABY_SEQUENCE,
+                            isLockedSong = false,
+                            requiredBadge = null,
+                            noteDurationAt = { 260L },
+                            stepDelayAt = { 280L }
+                        )
                     },
                     enabled = !isPlayingSong,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -313,27 +447,14 @@ fun MewoPianoCard(
 
                 OutlinedButton(
                     onClick = {
-                        if (!waltzUnlocked) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lockedPromptBadge = MewoBadgeId.FULL_TUMMY
-                            return@OutlinedButton
-                        }
-                        if (isPlayingSong) return@OutlinedButton
-                        lockedPromptBadge = null
-                        isPlayingSong = true
-                        scope.launch {
-                            try {
-                                for (idx in WALTZ_SEQUENCE) {
-                                    activeKeyIndex = idx
-                                    onNotePlayed(1)
-                                    MewoAudioPlayer.playPianoNote(CAT_PIANO_KEYS[idx].freqHz, 230L, activeVoice)
-                                    delay(235L)
-                                }
-                            } finally {
-                                activeKeyIndex = -1
-                                isPlayingSong = false
-                            }
-                        }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        playMelody(
+                            sequence = WALTZ_SEQUENCE,
+                            isLockedSong = !waltzUnlocked,
+                            requiredBadge = if (!waltzUnlocked) MewoBadgeId.FULL_TUMMY else null,
+                            noteDurationAt = { 230L },
+                            stepDelayAt = { 235L }
+                        )
                     },
                     enabled = !isPlayingSong,
                     border = BorderStroke(
@@ -368,58 +489,81 @@ fun MewoPianoCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedButton(
-                onClick = {
-                    if (!nyanUnlocked) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        lockedPromptBadge = MewoBadgeId.WHISKER_JUMPER
-                        return@OutlinedButton
-                    }
-                    if (isPlayingSong) return@OutlinedButton
-                    lockedPromptBadge = null
-                    isPlayingSong = true
-                    scope.launch {
-                        try {
-                            for (idx in NYAN_SEQUENCE) {
-                                activeKeyIndex = idx
-                                onNotePlayed(1)
-                                MewoAudioPlayer.playPianoNote(CAT_PIANO_KEYS[idx].freqHz, 175L, activeVoice)
-                                delay(165L)
-                            }
-                        } finally {
-                            activeKeyIndex = -1
-                            isPlayingSong = false
-                        }
-                    }
-                },
-                enabled = !isPlayingSong,
-                border = BorderStroke(
-                    1.dp,
-                    if (nyanUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = if (nyanUnlocked) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 48.dp)
-                    .testTag("mewo_piano_nyan_button")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = if (nyanUnlocked) Icons.Outlined.PlayArrow else Icons.Outlined.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.mewo_piano_play_nyan),
-                    style = MaterialTheme.typography.labelLarge
-                )
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        playSteps(
+                            steps = NYAN_CAT_MELODY,
+                            isLockedSong = !nyanUnlocked,
+                            requiredBadge = if (!nyanUnlocked) MewoBadgeId.WHISKER_JUMPER else null
+                        )
+                    },
+                    enabled = !isPlayingSong,
+                    border = BorderStroke(
+                        1.dp,
+                        if (nyanUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (nyanUnlocked) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("mewo_piano_nyan_button")
+                ) {
+                    Icon(
+                        imageVector = if (nyanUnlocked) Icons.Outlined.PlayArrow else Icons.Outlined.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.mewo_piano_play_nyan),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        playMelody(
+                            sequence = SWING_SEQUENCE,
+                            isLockedSong = false,
+                            requiredBadge = null,
+                            noteDurationAt = { step -> if (step % 2 == 0) 210L else 155L },
+                            stepDelayAt = { step -> if (step % 2 == 0) 240L else 170L }
+                        )
+                    },
+                    enabled = !isPlayingSong,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("mewo_piano_swing_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.mewo_piano_play_swing),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }

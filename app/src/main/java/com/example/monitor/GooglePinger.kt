@@ -76,6 +76,16 @@ class DefaultGooglePinger : GooglePinger {
                     checkTcpIpReachability(wifiNetwork, "8.8.8.8", 53, timeoutMs) ||
                         checkTcpHostReachability(wifiNetwork, "www.google.com", 443, timeoutMs)
                 }
+
+                PingTarget.CLOUDFLARE_1111 -> {
+                    checkHttpsReachability(wifiNetwork, "https://cp.cloudflare.com/generate_204", timeoutMs) ||
+                        checkTcpIpReachability(wifiNetwork, "1.1.1.1", 53, timeoutMs)
+                }
+
+                PingTarget.QUAD9_DNS -> {
+                    checkTcpIpReachability(wifiNetwork, "9.9.9.9", 53, timeoutMs) ||
+                        checkTcpHostReachability(wifiNetwork, "dns.quad9.net", 443, timeoutMs)
+                }
             }
             if (directOk) {
                 return@withContext PingResult(
@@ -101,6 +111,16 @@ class DefaultGooglePinger : GooglePinger {
                 PingTarget.GOOGLE_DNS_TCP -> {
                     checkTcpIpReachability(vpnFallbackNetwork, "8.8.8.8", 53, timeoutMs) ||
                         checkTcpHostReachability(vpnFallbackNetwork, "www.google.com", 443, timeoutMs)
+                }
+
+                PingTarget.CLOUDFLARE_1111 -> {
+                    checkHttpsReachability(vpnFallbackNetwork, "https://cp.cloudflare.com/generate_204", timeoutMs) ||
+                        checkTcpIpReachability(vpnFallbackNetwork, "1.1.1.1", 53, timeoutMs)
+                }
+
+                PingTarget.QUAD9_DNS -> {
+                    checkTcpIpReachability(vpnFallbackNetwork, "9.9.9.9", 53, timeoutMs) ||
+                        checkTcpHostReachability(vpnFallbackNetwork, "dns.quad9.net", 443, timeoutMs)
                 }
             }
             if (vpnOk) {

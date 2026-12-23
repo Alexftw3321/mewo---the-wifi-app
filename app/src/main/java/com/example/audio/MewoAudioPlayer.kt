@@ -45,7 +45,8 @@ enum class BongoSound(val label: String, val durationMs: Long) {
 enum class AmbientMode(val title: String, val subtitle: String) {
     WARM_PURR("Warm Cat Purr", "Steady soothing 26 Hz rhythmic purr"),
     SOFT_RAIN("Soft Pastel Rain", "Gentle filtered rain hush for cozy focus"),
-    NIGHT_HUM("Starlight Hum", "Dreamy warm synth drone & soft crickets")
+    NIGHT_HUM("Starlight Hum", "Dreamy warm synth drone & soft crickets"),
+    COZY_HEARTH("Cozy Hearth", "Warm low ember glow & gentle fireplace crackles")
 }
 
 data class AmbientPlaybackState(
@@ -701,6 +702,16 @@ object MewoAudioPlayer {
                     val shimmer = sin(2.0 * PI * 1320.0 * t) *
                         (0.5 + 0.5 * sin(2.0 * PI * 4.0 * t)).let { if (it > 0.88) 0.16 else 0.0 }
                     (drone + shimmer) * 0.55
+                }
+
+                AmbientMode.COZY_HEARTH -> {
+                    val white = rng.nextDouble() * 2.0 - 1.0
+                    filteredNoise = filteredNoise * 0.94 + white * 0.06
+                    val emberGlow = sin(2.0 * PI * 68.0 * t) * 0.22 +
+                        sin(2.0 * PI * 102.0 * t) * 0.10
+                    val crackleGate = if (rng.nextDouble() > 0.9965) (rng.nextDouble() * 0.55) else 0.0
+                    val swell = 0.82 + 0.18 * sin(2.0 * PI * 0.5 * t)
+                    (filteredNoise * 1.45 + emberGlow + crackleGate) * swell
                 }
             }
             val amp = (wave * 13500.0).roundToInt()
