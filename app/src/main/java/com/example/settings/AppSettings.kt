@@ -84,5 +84,8 @@ data class AppSettings(
     val devForceOffline: Boolean = false,
     val devFlakyMode: Boolean = false,
     val furryModeUnlocked: Boolean = false,
-    val furryModeEnabled: Boolean = false
+    val furryModeEnabled: Boolean = false,
+    val autoCheckUpdatesEnabled: Boolean = true,
+    val updateRepoOverride: String = "",
+    val skippedUpdateVersionCode: Int = 0
 )

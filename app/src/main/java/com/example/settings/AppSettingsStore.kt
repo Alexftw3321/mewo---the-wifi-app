@@ -206,7 +206,13 @@ class AppSettingsStore(context: Context) {
                         furryModeUnlocked = prefs[KEY_FURRY_MODE_UNLOCKED]
                             ?: servicePrefs.getBoolean(PREF_FURRY_MODE_UNLOCKED, false),
                         furryModeEnabled = prefs[KEY_FURRY_MODE_ENABLED]
-                            ?: servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false)
+                            ?: servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false),
+                        autoCheckUpdatesEnabled = prefs[KEY_AUTO_CHECK_UPDATES]
+                            ?: servicePrefs.getBoolean(PREF_AUTO_CHECK_UPDATES, true),
+                        updateRepoOverride = prefs[KEY_UPDATE_REPO_OVERRIDE]
+                            ?: servicePrefs.getString(PREF_UPDATE_REPO_OVERRIDE, "").orEmpty(),
+                        skippedUpdateVersionCode = prefs[KEY_SKIPPED_UPDATE_VERSION]
+                            ?: servicePrefs.getInt(PREF_SKIPPED_UPDATE_VERSION, 0)
                     )
                     val mergedBadges = BadgeUnlocks.effectiveUnlockedBadgeIds(baseLoaded, peakWifiMbps = 0)
                     baseLoaded.copy(unlockedBadgeIds = mergedBadges)
@@ -365,6 +371,21 @@ class AppSettingsStore(context: Context) {
             } else {
                 loaded.furryModeEnabled
             },
+            autoCheckUpdatesEnabled = if (servicePrefs.contains(PREF_AUTO_CHECK_UPDATES)) {
+                servicePrefs.getBoolean(PREF_AUTO_CHECK_UPDATES, loaded.autoCheckUpdatesEnabled)
+            } else {
+                loaded.autoCheckUpdatesEnabled
+            },
+            updateRepoOverride = if (servicePrefs.contains(PREF_UPDATE_REPO_OVERRIDE)) {
+                servicePrefs.getString(PREF_UPDATE_REPO_OVERRIDE, loaded.updateRepoOverride).orEmpty()
+            } else {
+                loaded.updateRepoOverride
+            },
+            skippedUpdateVersionCode = if (servicePrefs.contains(PREF_SKIPPED_UPDATE_VERSION)) {
+                servicePrefs.getInt(PREF_SKIPPED_UPDATE_VERSION, loaded.skippedUpdateVersionCode)
+            } else {
+                loaded.skippedUpdateVersionCode
+            },
             unlockedBadgeIds = mergedBadges,
             unlockedSecretIds = mergedSecrets
         )
@@ -405,7 +426,10 @@ class AppSettingsStore(context: Context) {
             devForceOffline = servicePrefs.getBoolean(PREF_DEV_FORCE_OFFLINE, false),
             devFlakyMode = servicePrefs.getBoolean(PREF_DEV_FLAKY_MODE, false),
             furryModeUnlocked = servicePrefs.getBoolean(PREF_FURRY_MODE_UNLOCKED, false),
-            furryModeEnabled = servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false)
+            furryModeEnabled = servicePrefs.getBoolean(PREF_FURRY_MODE_ENABLED, false),
+            autoCheckUpdatesEnabled = servicePrefs.getBoolean(PREF_AUTO_CHECK_UPDATES, true),
+            updateRepoOverride = servicePrefs.getString(PREF_UPDATE_REPO_OVERRIDE, "").orEmpty(),
+            skippedUpdateVersionCode = servicePrefs.getInt(PREF_SKIPPED_UPDATE_VERSION, 0).coerceAtLeast(0)
         )
         return base.copy(
             unlockedBadgeIds = BadgeUnlocks.effectiveUnlockedBadgeIds(base, peakWifiMbps = 0)
@@ -455,6 +479,9 @@ class AppSettingsStore(context: Context) {
             .putBoolean(PREF_DEV_FLAKY_MODE, settings.devFlakyMode)
             .putBoolean(PREF_FURRY_MODE_UNLOCKED, settings.furryModeUnlocked)
             .putBoolean(PREF_FURRY_MODE_ENABLED, settings.furryModeEnabled)
+            .putBoolean(PREF_AUTO_CHECK_UPDATES, settings.autoCheckUpdatesEnabled)
+            .putString(PREF_UPDATE_REPO_OVERRIDE, settings.updateRepoOverride)
+            .putInt(PREF_SKIPPED_UPDATE_VERSION, settings.skippedUpdateVersionCode)
             .apply()
     }
 
@@ -1379,6 +1406,44 @@ class AppSettingsStore(context: Context) {
         }
     }
 
+    fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        synchronized(this) {
+            servicePrefs.edit().putBoolean(PREF_AUTO_CHECK_UPDATES, enabled).apply()
+            _settings.value = _settings.value.copy(autoCheckUpdatesEnabled = enabled)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_AUTO_CHECK_UPDATES] = enabled
+            }
+        }
+    }
+
+    fun setUpdateRepoOverride(repo: String) {
+        val clean = repo.trim()
+        synchronized(this) {
+            servicePrefs.edit().putString(PREF_UPDATE_REPO_OVERRIDE, clean).apply()
+            _settings.value = _settings.value.copy(updateRepoOverride = clean)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_UPDATE_REPO_OVERRIDE] = clean
+            }
+        }
+    }
+
+    fun setSkippedUpdateVersionCode(versionCode: Int) {
+        val safe = versionCode.coerceAtLeast(0)
+        synchronized(this) {
+            servicePrefs.edit().putInt(PREF_SKIPPED_UPDATE_VERSION, safe).apply()
+            _settings.value = _settings.value.copy(skippedUpdateVersionCode = safe)
+        }
+        scope.launch {
+            appContext.mewoDataStore.edit { prefs ->
+                prefs[KEY_SKIPPED_UPDATE_VERSION] = safe
+            }
+        }
+    }
+
     fun unlockSectorFurryMode() {
         synchronized(this) {
             val updated = _settings.value.copy(
@@ -1584,6 +1649,9 @@ class AppSettingsStore(context: Context) {
         private const val PREF_DEV_FLAKY_MODE = "dev_flaky_mode"
         private const val PREF_FURRY_MODE_UNLOCKED = "furry_mode_unlocked"
         private const val PREF_FURRY_MODE_ENABLED = "furry_mode_enabled"
+        private const val PREF_AUTO_CHECK_UPDATES = "auto_check_updates_enabled"
+        private const val PREF_UPDATE_REPO_OVERRIDE = "update_repo_override"
+        private const val PREF_SKIPPED_UPDATE_VERSION = "skipped_update_version_code"
 
         private val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
         private val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")
@@ -1645,6 +1713,9 @@ class AppSettingsStore(context: Context) {
         private val KEY_DEV_FLAKY_MODE = booleanPreferencesKey("dev_flaky_mode")
         private val KEY_FURRY_MODE_UNLOCKED = booleanPreferencesKey("furry_mode_unlocked")
         private val KEY_FURRY_MODE_ENABLED = booleanPreferencesKey("furry_mode_enabled")
+        private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates_enabled")
+        private val KEY_UPDATE_REPO_OVERRIDE = stringPreferencesKey("update_repo_override")
+        private val KEY_SKIPPED_UPDATE_VERSION = intPreferencesKey("skipped_update_version_code")
 
         @Volatile
         private var instance: AppSettingsStore? = null

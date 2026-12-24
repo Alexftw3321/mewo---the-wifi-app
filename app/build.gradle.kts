@@ -19,6 +19,13 @@ android {
     versionCode = 38
     versionName = "38.0"
 
+    val updateRepo = (project.findProperty("updateRepo") as? String)
+      ?.trim()
+      ?.replace("\\", "\\\\")
+      ?.replace("\"", "\\\"")
+      .orEmpty()
+    buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

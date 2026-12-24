@@ -15,7 +15,12 @@ import com.example.monitor.ServerMonitorRepository
 import com.example.monitor.ServerMonitorService
 import com.example.settings.AppSettings
 import com.example.settings.AppSettingsStore
+import com.example.BuildConfig
 import com.example.settings.MewoSecretId
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateParser
+import com.example.update.AppUpdateRelease
+import com.example.update.UpdateCheckState
 import com.example.settings.PingTarget
 import com.example.ui.theme.AccentColorPreset
 import com.example.ui.theme.AnimationSpeedMode
@@ -108,6 +113,14 @@ class ServerStatusViewModel(
     private val onUnlockSectorFurryMode: () -> Unit = {},
     private val onSetFurryModeEnabled: (Boolean) -> Unit = {},
     private val onApplyMaxFloofPreset: () -> Unit = {},
+    private val onSetAutoCheckUpdatesEnabled: (Boolean) -> Unit = {},
+    private val onSetUpdateRepoOverride: (String) -> Unit = {},
+    private val onSetSkippedUpdateVersionCode: (Int) -> Unit = {},
+    private val onCheckForUpdate: suspend (String, Int) -> UpdateCheckState = { repo, code ->
+        AppUpdateChecker().checkLatestRelease(repo, code)
+    },
+    private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    private val defaultUpdateRepo: String = BuildConfig.UPDATE_REPO,
     private val onDevWipeProgress: () -> Unit = {},
     private val onDevSetTreatLevel: (Int) -> Unit = {},
     private val onDevFactoryReset: () -> Unit = {},
@@ -171,6 +184,14 @@ class ServerStatusViewModel(
 
     private val _isRunningJitterBurst = MutableStateFlow(false)
     val isRunningJitterBurst: StateFlow<Boolean> = _isRunningJitterBurst.asStateFlow()
+
+    private val _updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateCheckState: StateFlow<UpdateCheckState> = _updateCheckState.asStateFlow()
+
+    private val _pendingUpdateDialog = MutableStateFlow<AppUpdateRelease?>(null)
+    val pendingUpdateDialog: StateFlow<AppUpdateRelease?> = _pendingUpdateDialog.asStateFlow()
+
+    private var didAutoCheckThisSession = false
 
     private val _customHostProbeResult = MutableStateFlow<CustomHostProbeResult?>(null)
     val customHostProbeResult: StateFlow<CustomHostProbeResult?> = _customHostProbeResult.asStateFlow()
@@ -396,6 +417,69 @@ class ServerStatusViewModel(
     fun setShowHomeResetButton(enabled: Boolean) = onSetShowHomeResetButton(enabled)
 
     fun setMewoTapStep(step: Int) = onSetMewoTapStep(if (step in listOf(1, 5, 10)) step else 1)
+
+    fun effectiveUpdateRepo(): String {
+        val override = settings.value.updateRepoOverride.trim()
+        return if (override.isNotEmpty()) override else defaultUpdateRepo.trim()
+    }
+
+    fun setAutoCheckUpdatesEnabled(enabled: Boolean) = onSetAutoCheckUpdatesEnabled(enabled)
+
+    fun setUpdateRepoOverride(rawRepo: String): Boolean {
+        val trimmed = rawRepo.trim()
+        if (trimmed.isEmpty()) {
+            onSetUpdateRepoOverride("")
+            _updateCheckState.value = UpdateCheckState.NoRepoConfigured
+            return true
+        }
+        val normalized = AppUpdateParser.normalizeRepo(trimmed) ?: return false
+        onSetUpdateRepoOverride(normalized)
+        return true
+    }
+
+    fun maybeAutoCheckForUpdates() {
+        if (didAutoCheckThisSession) return
+        if (!settings.value.autoCheckUpdatesEnabled) return
+        val repo = effectiveUpdateRepo()
+        if (AppUpdateParser.normalizeRepo(repo) == null) return
+        didAutoCheckThisSession = true
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_updateCheckState.value is UpdateCheckState.Checking) return
+        val repo = effectiveUpdateRepo()
+        if (AppUpdateParser.normalizeRepo(repo) == null) {
+            if (manual) {
+                _updateCheckState.value = UpdateCheckState.NoRepoConfigured
+            }
+            return
+        }
+        viewModelScope.launch {
+            _updateCheckState.value = UpdateCheckState.Checking
+            val result = onCheckForUpdate(repo, currentVersionCode)
+            _updateCheckState.value = result
+            if (result is UpdateCheckState.UpdateAvailable) {
+                val skipped = settings.value.skippedUpdateVersionCode
+                if (manual || result.release.versionCode > skipped) {
+                    _pendingUpdateDialog.value = result.release
+                }
+            }
+        }
+    }
+
+    fun showUpdateDialog(release: AppUpdateRelease) {
+        _pendingUpdateDialog.value = release
+    }
+
+    fun dismissUpdateDialog() {
+        _pendingUpdateDialog.value = null
+    }
+
+    fun skipUpdateVersion(versionCode: Int) {
+        onSetSkippedUpdateVersionCode(versionCode)
+        _pendingUpdateDialog.value = null
+    }
 
     fun applyImportedSettings(imported: AppSettings) = onApplyImportedSettings(imported)
 
@@ -998,6 +1082,9 @@ class ServerStatusViewModel(
                 onUnlockSectorFurryMode = { store.unlockSectorFurryMode() },
                 onSetFurryModeEnabled = { store.setFurryModeEnabled(it) },
                 onApplyMaxFloofPreset = { store.applyMaxFloofPreset() },
+                onSetAutoCheckUpdatesEnabled = { store.setAutoCheckUpdatesEnabled(it) },
+                onSetUpdateRepoOverride = { store.setUpdateRepoOverride(it) },
+                onSetSkippedUpdateVersionCode = { store.setSkippedUpdateVersionCode(it) },
                 onDevWipeProgress = { store.devWipeBadgesAndScores() },
                 onDevSetTreatLevel = { level ->
                     store.setTreatState(

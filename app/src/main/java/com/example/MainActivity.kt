@@ -43,6 +43,7 @@ import com.example.ui.ServerStatusScreen
 import com.example.ui.ServerStatusViewModel
 import com.example.ui.components.ControllerPairingDialog
 import com.example.ui.components.CrashDetectedDialog
+import com.example.ui.settings.AppUpdateAvailableDialog
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.ServerStatusTheme
 
@@ -141,6 +142,12 @@ class MainActivity : ComponentActivity() {
             val lastCrashReport by CrashReporter.lastCrashFlow.collectAsStateWithLifecycle()
             val totalCrashCount by CrashReporter.totalCrashCountFlow.collectAsStateWithLifecycle()
             val controllerSnapshot by controllerDetector.snapshot.collectAsStateWithLifecycle()
+            val updateCheckState by viewModel.updateCheckState.collectAsStateWithLifecycle()
+            val pendingUpdateDialog by viewModel.pendingUpdateDialog.collectAsStateWithLifecycle()
+
+            LaunchedEffect(Unit) {
+                viewModel.maybeAutoCheckForUpdates()
+            }
 
             LaunchedEffect(appSettings.keepScreenOnEnabled) {
                 if (appSettings.keepScreenOnEnabled) {
@@ -199,6 +206,12 @@ class MainActivity : ComponentActivity() {
                             onApplyMatrixPreset = viewModel::applyMatrixHackerPreset,
                             onApplyGhostPreset = viewModel::applyGhostMinimalPreset,
                             onApplyImportedSettings = viewModel::applyImportedSettings,
+                            effectiveUpdateRepo = viewModel.effectiveUpdateRepo(),
+                            updateCheckState = updateCheckState,
+                            onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdatesEnabled,
+                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onSaveUpdateRepoOverride = viewModel::setUpdateRepoOverride,
+                            onOpenUpdateDialog = viewModel::showUpdateDialog,
                             onToggleMewoSoundOnTap = viewModel::setMewoSoundOnTapEnabled,
                             onToggleRandomMewoVoices = viewModel::setRandomMewoVoicesEnabled,
                             endpointProbeResults = endpointProbeResults,
@@ -329,6 +342,16 @@ class MainActivity : ComponentActivity() {
                         onDismiss = {
                             CrashReporter.dismissPendingCrashReport(applicationContext)
                         }
+                    )
+                }
+
+                val updateRelease = pendingUpdateDialog
+                if (updateRelease != null) {
+                    AppUpdateAvailableDialog(
+                        release = updateRelease,
+                        appSettings = appSettings,
+                        onSkipVersion = viewModel::skipUpdateVersion,
+                        onDismiss = viewModel::dismissUpdateDialog
                     )
                 }
             }

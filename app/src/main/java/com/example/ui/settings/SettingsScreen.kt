@@ -112,6 +112,8 @@ import com.example.settings.AppSettings
 import com.example.settings.ControllerPromptMode
 import com.example.settings.MewoSecretId
 import com.example.settings.PingTarget
+import com.example.update.AppUpdateRelease
+import com.example.update.UpdateCheckState
 import com.example.ui.ConnectionVisualState
 import com.example.ui.components.ControllerButtonBadge
 import com.example.ui.components.ControllerButtonKind
@@ -166,6 +168,12 @@ fun SettingsScreen(
     onApplyMatrixPreset: () -> Unit = {},
     onApplyGhostPreset: () -> Unit = {},
     onApplyImportedSettings: (AppSettings) -> Unit = {},
+    effectiveUpdateRepo: String = "",
+    updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onSaveUpdateRepoOverride: (String) -> Boolean = { false },
+    onOpenUpdateDialog: (AppUpdateRelease) -> Unit = {},
     onToggleMewoSoundOnTap: (Boolean) -> Unit,
     onToggleRandomMewoVoices: (Boolean) -> Unit,
     endpointProbeResults: List<Pair<PingTarget, PingResult>>,
@@ -561,6 +569,12 @@ fun SettingsScreen(
                         onApplyMatrixPreset = onApplyMatrixPreset,
                         onApplyGhostPreset = onApplyGhostPreset,
                         onApplyImportedSettings = onApplyImportedSettings,
+                        effectiveUpdateRepo = effectiveUpdateRepo,
+                        updateCheckState = updateCheckState,
+                        onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onSaveUpdateRepoOverride = onSaveUpdateRepoOverride,
+                        onOpenUpdateDialog = onOpenUpdateDialog,
                         onToggleAutoPingOnResume = onToggleAutoPingOnResume,
                         onToggleLowDataMode = onToggleLowDataMode,
                         onToggleVpnFallback = onToggleVpnFallback,
@@ -1767,6 +1781,12 @@ private fun VersionTabContent(
     onApplyMatrixPreset: () -> Unit = {},
     onApplyGhostPreset: () -> Unit = {},
     onApplyImportedSettings: (AppSettings) -> Unit = {},
+    effectiveUpdateRepo: String = "",
+    updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onSaveUpdateRepoOverride: (String) -> Boolean = { false },
+    onOpenUpdateDialog: (AppUpdateRelease) -> Unit = {},
     onToggleAutoPingOnResume: (Boolean) -> Unit = {},
     onToggleLowDataMode: (Boolean) -> Unit = {},
     onToggleVpnFallback: (Boolean) -> Unit = {},
@@ -2083,6 +2103,16 @@ private fun VersionTabContent(
             )
         }
     }
+
+    AboutAppUpdatesCard(
+        appSettings = appSettings,
+        effectiveRepo = effectiveUpdateRepo,
+        updateCheckState = updateCheckState,
+        onToggleAutoCheck = onToggleAutoCheckUpdates,
+        onCheckNow = onCheckForUpdates,
+        onSaveRepoOverride = onSaveUpdateRepoOverride,
+        onOpenUpdateDialog = onOpenUpdateDialog
+    )
 
     SettingsCard {
         Text(
