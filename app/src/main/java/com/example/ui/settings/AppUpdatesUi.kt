@@ -1,7 +1,16 @@
 package com.example.ui.settings
 
+import android.Manifest
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -38,9 +49,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,12 +64,86 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.settings.AppSettings
 import com.example.update.AppUpdateParser
 import com.example.update.AppUpdateRelease
 import com.example.update.UpdateCheckState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+private val LEFTOVER_APK_NAME_REGEX = Regex("^(mewo|app-debug).*\\.apk$", RegexOption.IGNORE_CASE)
+
+private fun hasApkCleanupPermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+}
+
+private fun openAllFilesAccessSettings(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    val appSpecific = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+        data = Uri.parse("package:${context.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(appSpecific) }.isSuccess) return true
+    val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(fallback) }.isSuccess
+}
+
+private fun isMewoApkFile(context: Context, file: File): Boolean {
+    if (!file.isFile || !file.name.endsWith(".apk", ignoreCase = true)) return false
+    val pkgName = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.PackageInfoFlags.of(0)
+            )?.packageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.packageName
+        }
+    }.getOrNull()
+    return pkgName == context.packageName || LEFTOVER_APK_NAME_REGEX.matches(file.name)
+}
+
+private fun findLeftoverMewoApks(context: Context): List<File> {
+    if (!hasApkCleanupPermission(context)) return emptyList()
+    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    if (!downloadsDir.exists() || !downloadsDir.isDirectory) return emptyList()
+    val files = runCatching { downloadsDir.listFiles() }.getOrNull() ?: return emptyList()
+    return files.filter { isMewoApkFile(context, it) }
+}
+
+private fun formatMegabytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f", mb.coerceAtLeast(0.0))
+}
+
+private fun openDownloadsFolder(context: Context): Boolean {
+    val primaryIntent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(primaryIntent) }.isSuccess) return true
+
+    val fallbackUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload")
+    val fallbackIntent = Intent(Intent.ACTION_VIEW, fallbackUri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(fallbackIntent) }.isSuccess
+}
 
 @Composable
 fun AppUpdateAvailableDialog(
@@ -209,14 +299,94 @@ fun AboutAppUpdatesCard(
     onOpenUpdateDialog: (AppUpdateRelease) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var showRepoDialog by remember { mutableStateOf(false) }
     var repoInput by remember(effectiveRepo) { mutableStateOf(effectiveRepo) }
     var repoError by remember { mutableStateOf<String?>(null) }
+    var cleanupStatus by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var hasStoragePermission by remember { mutableStateOf(hasApkCleanupPermission(context)) }
+    var leftoverCount by remember { mutableIntStateOf(0) }
+    var leftoverBytes by remember { mutableLongStateOf(0L) }
+    var isCleaningApks by remember { mutableStateOf(false) }
 
     val dialogShape = RoundedCornerShape(minOf(appSettings.cardShapeStyle.mediumDp, 10).dp)
     val innerShape = RoundedCornerShape(minOf(appSettings.cardShapeStyle.smallDp, 8).dp)
     val isChecking = updateCheckState is UpdateCheckState.Checking
     val invalidRepoError = stringResource(R.string.updates_repo_invalid)
+    val noneToDeleteText = stringResource(R.string.updates_cleanup_none_to_delete)
+    val cleanupFailedText = stringResource(R.string.updates_cleanup_failed)
+    val noDownloadsAppText = stringResource(R.string.updates_cleanup_no_downloads_app)
+
+    suspend fun refreshLeftoverScan() {
+        val granted = hasApkCleanupPermission(context)
+        hasStoragePermission = granted
+        if (!granted) {
+            leftoverCount = 0
+            leftoverBytes = 0L
+            return
+        }
+        val (count, totalBytes) = withContext(Dispatchers.IO) {
+            val found = findLeftoverMewoApks(context)
+            found.size to found.sumOf { it.length() }
+        }
+        leftoverCount = count
+        leftoverBytes = totalBytes
+    }
+
+    LaunchedEffect(Unit) {
+        refreshLeftoverScan()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { refreshLeftoverScan() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val legacyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        scope.launch { refreshLeftoverScan() }
+    }
+
+    fun deleteLeftoverApksNow() {
+        if (isCleaningApks) return
+        isCleaningApks = true
+        cleanupStatus = null
+        scope.launch {
+            val (deleted, freedBytes, failed) = withContext(Dispatchers.IO) {
+                val found = findLeftoverMewoApks(context)
+                var delCount = 0
+                var bytes = 0L
+                var failCount = 0
+                for (file in found) {
+                    val size = file.length()
+                    if (runCatching { file.delete() }.getOrDefault(false)) {
+                        delCount++
+                        bytes += size
+                    } else {
+                        failCount++
+                    }
+                }
+                Triple(delCount, bytes, failCount)
+            }
+            refreshLeftoverScan()
+            isCleaningApks = false
+            val mbText = formatMegabytes(freedBytes)
+            cleanupStatus = when {
+                deleted == 1 -> context.getString(R.string.updates_cleanup_deleted_one, mbText) to false
+                deleted > 1 -> context.getString(R.string.updates_cleanup_deleted_many, deleted, mbText) to false
+                failed > 0 -> cleanupFailedText to true
+                else -> noneToDeleteText to false
+            }
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -422,6 +592,137 @@ fun AboutAppUpdatesCard(
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (hasStoragePermission) {
+                    when (leftoverCount) {
+                        0 -> stringResource(R.string.updates_cleanup_ready_none)
+                        1 -> stringResource(R.string.updates_cleanup_ready_one, formatMegabytes(leftoverBytes))
+                        else -> stringResource(
+                            R.string.updates_cleanup_ready_many,
+                            leftoverCount,
+                            formatMegabytes(leftoverBytes)
+                        )
+                    }
+                } else {
+                    stringResource(R.string.updates_cleanup_hint)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (hasStoragePermission && leftoverCount > 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            AnimatedVisibility(visible = cleanupStatus != null) {
+                val status = cleanupStatus
+                if (status != null) {
+                    Text(
+                        text = status.first,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (status.second) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .testTag("updates_cleanup_status_text")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (!hasStoragePermission) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                if (!openAllFilesAccessSettings(context)) {
+                                    cleanupStatus = cleanupFailedText to true
+                                }
+                            } else {
+                                legacyPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                    )
+                                )
+                            }
+                        } else {
+                            deleteLeftoverApksNow()
+                        }
+                    },
+                    enabled = !isCleaningApks,
+                    shape = innerShape,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasStoragePermission && leftoverCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        }
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("updates_delete_apk_button")
+                ) {
+                    if (isCleaningApks) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasStoragePermission) {
+                                R.string.updates_delete_apk
+                            } else {
+                                R.string.updates_grant_storage
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (!openDownloadsFolder(context)) {
+                            cleanupStatus = noDownloadsAppText to true
+                        }
+                    },
+                    shape = innerShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("updates_open_downloads_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = stringResource(R.string.updates_open_downloads),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }

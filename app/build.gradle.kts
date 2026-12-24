@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.serverstatus.kxmvqr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 38
-    versionName = "38.0"
+    versionCode = 40
+    versionName = "40.0"
 
     val updateRepo = (project.findProperty("updateRepo") as? String)
       ?.trim()
