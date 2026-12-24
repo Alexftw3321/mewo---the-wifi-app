@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Read app version code
         id: ver
@@ -26,7 +26,7 @@ jobs:
           echo "Using release tag v$VERSION_CODE"
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -34,9 +34,9 @@ jobs:
       - name: Configure Android SDK (API 36.1)
         run: |
           set +o pipefail
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_ROOT" ]; then
-            echo "ERROR: ANDROID_HOME / ANDROID_SDK_ROOT is not set on this runner."
+            echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not set on this runner."
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -47,13 +47,17 @@ jobs:
             SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n1 || true)"
           fi
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found under $SDK_ROOT"
+            echo "::error::sdkmanager not found under $SDK_ROOT"
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
 
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1"
+          if ! "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1"; then
+            echo "::error::Failed to install Android SDK packages (build-tools;36.0.0 / platforms;android-36.1). Check available packages below."
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list | grep -E "platforms;android-36|build-tools;36" || true
+            exit 1
+          fi
 
       - name: Prepare debug keystore
         env:
@@ -63,25 +67,32 @@ jobs:
           rm -f debug.keystore
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             echo "Decoding keystore from DEBUG_KEYSTORE_BASE64 secret"
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore; then
+              echo "::error::Failed to base64-decode DEBUG_KEYSTORE_BASE64 secret."
+              exit 1
+            fi
           elif [ -f debug.keystore.base64 ]; then
             echo "Decoding keystore from debug.keystore.base64"
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            if ! tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore; then
+              echo "::error::Failed to base64-decode debug.keystore.base64."
+              exit 1
+            fi
           else
-            echo "ERROR: Missing debug.keystore.base64 (and DEBUG_KEYSTORE_BASE64 secret)."
-            echo "Refusing to generate a random key because that breaks in-place updates."
-            exit 1
-          fi
-          FINGERPRINT=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-            | grep -i "SHA256:" | head -n1 | sed 's/.*SHA256:[[:space:]]*//I')
-          echo "Using signing key SHA-256: $FINGERPRINT"
-          if [ -z "$FINGERPRINT" ]; then
-            echo "ERROR: Decoded debug.keystore is invalid or missing alias androiddebugkey."
+            echo "::error::Missing debug.keystore.base64 in repo (and DEBUG_KEYSTORE_BASE64 secret is empty). Push debug.keystore.base64 or add the secret so updates keep the same signing key."
             exit 1
           fi
 
+          KEYTOOL_OUT="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>&1 || true)"
+          FINGERPRINT="$(printf '%s\n' "$KEYTOOL_OUT" | grep -m1 -i "SHA256:" | sed 's/.*SHA256:[[:space:]]*//I' || true)"
+          if [ -z "$FINGERPRINT" ]; then
+            echo "::error::Decoded debug.keystore is invalid or missing alias androiddebugkey."
+            printf '%s\n' "$KEYTOOL_OUT"
+            exit 1
+          fi
+          echo "::notice::Using signing key SHA-256: $FINGERPRINT"
+
       - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build Debug APK
         run: |
