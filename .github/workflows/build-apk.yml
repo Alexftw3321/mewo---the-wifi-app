@@ -59,12 +59,19 @@ jobs:
             exit 1
           fi
 
+      - name: Cache CI debug keystore
+        uses: actions/cache@v5
+        with:
+          path: ~/.mewo-ci/debug.keystore
+          key: mewo-ci-debug-keystore-v1
+
       - name: Prepare debug keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           rm -f debug.keystore
+          CACHE_KS="$HOME/.mewo-ci/debug.keystore"
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             echo "Decoding keystore from DEBUG_KEYSTORE_BASE64 secret"
             if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore; then
@@ -77,9 +84,22 @@ jobs:
               echo "::error::Failed to base64-decode debug.keystore.base64."
               exit 1
             fi
+          elif [ -f "$CACHE_KS" ]; then
+            echo "Reusing cached CI debug keystore from $CACHE_KS"
+            cp "$CACHE_KS" debug.keystore
           else
-            echo "::error::Missing debug.keystore.base64 in repo (and DEBUG_KEYSTORE_BASE64 secret is empty). Push debug.keystore.base64 or add the secret so updates keep the same signing key."
-            exit 1
+            echo "::warning::No debug.keystore.base64 or DEBUG_KEYSTORE_BASE64 secret found. Creating a cached CI keystore so future updates keep the same signing key."
+            mkdir -p "$HOME/.mewo-ci"
+            keytool -genkeypair -noprompt \
+              -keystore "$CACHE_KS" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            cp "$CACHE_KS" debug.keystore
           fi
 
           KEYTOOL_OUT="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>&1 || true)"
