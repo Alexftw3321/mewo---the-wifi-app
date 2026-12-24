@@ -250,10 +250,12 @@ fun SettingsScreen(
     var buildTapCount by rememberSaveable { mutableIntStateOf(0) }
     var justUnlocked by rememberSaveable { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
-    val unlockedBadgeIds = BadgeUnlocks.effectiveUnlockedBadgeIds(
-        settings = appSettings,
-        peakWifiMbps = liveSnapshot.peakWifiMbps
-    )
+    val unlockedBadgeIds = remember(appSettings, liveSnapshot.peakWifiMbps) {
+        BadgeUnlocks.effectiveUnlockedBadgeIds(
+            settings = appSettings,
+            peakWifiMbps = liveSnapshot.peakWifiMbps
+        )
+    }
 
     LaunchedEffect(devOptionsUnlocked) {
         if (!devOptionsUnlocked && selectedTab > 3) {
@@ -413,9 +415,11 @@ fun SettingsScreen(
                 }
             }
 
-            val updateTab: (Int) -> Unit = { tabIdx ->
-                selectedTab = tabIdx
-                onSelectSettingsTab(tabIdx)
+            val updateTab: (Int) -> Unit = remember(onSelectSettingsTab) {
+                { tabIdx ->
+                    selectedTab = tabIdx
+                    onSelectSettingsTab(tabIdx)
+                }
             }
 
             @Composable

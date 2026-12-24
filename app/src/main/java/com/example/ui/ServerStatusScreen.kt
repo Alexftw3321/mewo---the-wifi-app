@@ -145,31 +145,41 @@ fun ServerStatusScreen(
                 contentAlignment = Alignment.Center
             ) {
             val haptics = LocalHapticFeedback.current
-            val handleDialTap = {
-                if (uiState.hapticsEnabled) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val handleDialTap = remember(uiState.hapticsEnabled, haptics, onNyanSecretTriggered, onDialTap) {
+                {
+                    if (uiState.hapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastDialTapAtMs <= 850L) {
+                        rapidDialTapCount++
+                    } else {
+                        rapidDialTapCount = 1
+                    }
+                    lastDialTapAtMs = now
+                    if (rapidDialTapCount >= 10) {
+                        rapidDialTapCount = 0
+                        onNyanSecretTriggered()
+                    }
+                    onDialTap()
                 }
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastDialTapAtMs <= 850L) {
-                    rapidDialTapCount++
-                } else {
-                    rapidDialTapCount = 1
-                }
-                lastDialTapAtMs = now
-                if (rapidDialTapCount >= 10) {
-                    rapidDialTapCount = 0
-                    onNyanSecretTriggered()
-                }
-                onDialTap()
             }
-            val handleMewoTap = {
-                if (uiState.hapticsEnabled) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val handleMewoTap = remember(
+                uiState.hapticsEnabled,
+                uiState.mewoSoundOnTapEnabled,
+                uiState.randomMewoVoicesEnabled,
+                haptics,
+                onIncrementMewo
+            ) {
+                {
+                    if (uiState.hapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    if (uiState.mewoSoundOnTapEnabled) {
+                        MewoAudioPlayer.playTapSound(uiState.randomMewoVoicesEnabled)
+                    }
+                    onIncrementMewo()
                 }
-                if (uiState.mewoSoundOnTapEnabled) {
-                    MewoAudioPlayer.playTapSound(uiState.randomMewoVoicesEnabled)
-                }
-                onIncrementMewo()
             }
             val isLandscape = maxWidth > maxHeight && maxWidth >= 480.dp
             val showButtonPrompts = uiState.showControllerHud && when (uiState.controllerPromptMode) {
@@ -494,6 +504,7 @@ private fun MewoCounterRow(
         }
     }
 
+    val reusableBurstHeartPath = remember { Path() }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (burstProgress.value < 0.99f) {
             Canvas(modifier = Modifier.matchParentSize()) {
@@ -519,13 +530,12 @@ private fun MewoCounterRow(
                             // Mini heart
                             val hs = (5.5f * (1f - t * 0.3f)).dp.toPx()
                             rotate(degrees = spinDeg * 0.25f, pivot = Offset(px, py)) {
-                                val hp = Path().apply {
-                                    moveTo(px, py + hs * 0.9f)
-                                    cubicTo(px - hs * 1.4f, py + hs * 0.1f, px - hs * 1.1f, py - hs * 1.0f, px, py - hs * 0.3f)
-                                    cubicTo(px + hs * 1.1f, py - hs * 1.0f, px + hs * 1.4f, py + hs * 0.1f, px, py + hs * 0.9f)
-                                    close()
-                                }
-                                drawPath(hp, color = col)
+                                reusableBurstHeartPath.reset()
+                                reusableBurstHeartPath.moveTo(px, py + hs * 0.9f)
+                                reusableBurstHeartPath.cubicTo(px - hs * 1.4f, py + hs * 0.1f, px - hs * 1.1f, py - hs * 1.0f, px, py - hs * 0.3f)
+                                reusableBurstHeartPath.cubicTo(px + hs * 1.1f, py - hs * 1.0f, px + hs * 1.4f, py + hs * 0.1f, px, py + hs * 0.9f)
+                                reusableBurstHeartPath.close()
+                                drawPath(reusableBurstHeartPath, color = col)
                             }
                         }
                         1 -> {
@@ -773,22 +783,24 @@ private fun ModeIndicatorPill(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "live_dot_blink")
-    val blinkAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.15f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 1000
-                1f at 0
-                1f at 490
-                0.15f at 500
-                0.15f at 990
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dot_alpha"
-    )
+    val blinkAlphaState = if (!isStopped) {
+        val infiniteTransition = rememberInfiniteTransition(label = "live_dot_blink")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.15f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 1000
+                    1f at 0
+                    1f at 490
+                    0.15f at 500
+                    0.15f at 990
+                },
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dot_alpha"
+        )
+    } else null
     val badgeCd = stringResource(R.string.cd_mode_badge, badgeText)
 
     Surface(
@@ -807,7 +819,7 @@ private fun ModeIndicatorPill(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .graphicsLayer { alpha = if (isStopped) 0.35f else blinkAlpha }
+                    .graphicsLayer { alpha = blinkAlphaState?.value ?: 0.35f }
                     .clip(CircleShape)
                     .background(
                         if (isStopped) {
@@ -1135,6 +1147,29 @@ private fun SectorFurryPill(
     }
 }
 
+private data class BgParticleSpec(
+    val x: Float,
+    val y: Float,
+    val speedY: Float,
+    val swayAmp: Float,
+    val kind: Int
+)
+
+private val BG_PARTICLE_SPECS = arrayOf(
+    BgParticleSpec(0.12f, 0.14f, 0.22f, 0.055f, 0),
+    BgParticleSpec(0.84f, 0.18f, 0.18f, 0.048f, 1),
+    BgParticleSpec(0.20f, 0.44f, 0.25f, 0.060f, 2),
+    BgParticleSpec(0.86f, 0.50f, 0.16f, 0.050f, 0),
+    BgParticleSpec(0.14f, 0.78f, 0.20f, 0.065f, 1),
+    BgParticleSpec(0.80f, 0.84f, 0.24f, 0.052f, 2),
+    BgParticleSpec(0.46f, 0.08f, 0.14f, 0.045f, 2),
+    BgParticleSpec(0.55f, 0.90f, 0.19f, 0.058f, 0),
+    BgParticleSpec(0.32f, 0.26f, 0.21f, 0.040f, 1),
+    BgParticleSpec(0.68f, 0.34f, 0.23f, 0.046f, 2),
+    BgParticleSpec(0.30f, 0.68f, 0.17f, 0.052f, 0),
+    BgParticleSpec(0.70f, 0.64f, 0.26f, 0.044f, 1)
+)
+
 @Composable
 private fun FurryPawBackgroundOverlay(
     modifier: Modifier = Modifier
@@ -1142,7 +1177,7 @@ private fun FurryPawBackgroundOverlay(
     val primaryColor = MaterialTheme.colorScheme.primary
     val sparkleColor = MaterialTheme.colorScheme.onBackground
     val driftTransition = rememberInfiniteTransition(label = "furry_paw_bg_drift")
-    val phase by driftTransition.animateFloat(
+    val phaseState = driftTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1151,42 +1186,26 @@ private fun FurryPawBackgroundOverlay(
         ),
         label = "furry_paw_bg_phase"
     )
+    val reusableHeartPath = remember { Path() }
     Canvas(modifier = modifier) {
+        val phase = phaseState.value
         val w = size.width
         val h = size.height
         val baseR = (size.minDimension * 0.025f).coerceIn(9.dp.toPx(), 16.dp.toPx())
-        // (baseX, baseY, speedY, swayAmp, kind) -> 0=paw, 1=heart, 2=sparkle
-        val specs = listOf(
-            listOf(0.12f, 0.14f, 0.22f, 0.055f, 0f),
-            listOf(0.84f, 0.18f, 0.18f, 0.048f, 1f),
-            listOf(0.20f, 0.44f, 0.25f, 0.060f, 2f),
-            listOf(0.86f, 0.50f, 0.16f, 0.050f, 0f),
-            listOf(0.14f, 0.78f, 0.20f, 0.065f, 1f),
-            listOf(0.80f, 0.84f, 0.24f, 0.052f, 2f),
-            listOf(0.46f, 0.08f, 0.14f, 0.045f, 2f),
-            listOf(0.55f, 0.90f, 0.19f, 0.058f, 0f),
-            listOf(0.32f, 0.26f, 0.21f, 0.040f, 1f),
-            listOf(0.68f, 0.34f, 0.23f, 0.046f, 2f),
-            listOf(0.30f, 0.68f, 0.17f, 0.052f, 0f),
-            listOf(0.70f, 0.64f, 0.26f, 0.044f, 1f)
-        )
-        specs.forEachIndexed { idx, spec ->
-            val xf = spec[0]
-            val yf = spec[1]
-            val spd = spec[2]
-            val amp = spec[3]
-            val kind = spec[4].toInt()
-            val t = ((phase * spd * 4f) + idx * 0.13f) % 1f
+        val strokeW = 2.dp.toPx()
+        for (idx in BG_PARTICLE_SPECS.indices) {
+            val spec = BG_PARTICLE_SPECS[idx]
+            val t = ((phase * spec.speedY * 4f) + idx * 0.13f) % 1f
             val wave = sin((t * Math.PI * 2.0 + idx * 1.3).toDouble()).toFloat()
-            val cx = w * ((xf + wave * amp + t * (if (idx % 2 == 0) 0.04f else -0.04f)).coerceIn(0.05f, 0.95f))
-            val cy = h * (((yf - phase * (0.15f + spd * 0.35f)) % 1f + 1f) % 1f)
+            val cx = w * ((spec.x + wave * spec.swayAmp + t * (if (idx % 2 == 0) 0.04f else -0.04f)).coerceIn(0.05f, 0.95f))
+            val cy = h * (((spec.y - phase * (0.15f + spec.speedY * 0.35f)) % 1f + 1f) % 1f)
             val tilt = wave * 20f + (idx * 17f % 40f - 20f)
             val pulseScale = 0.85f + 0.25f * ((cos((phase * Math.PI * 4.0 + idx).toDouble()).toFloat() + 1f) * 0.5f)
-            val col = (if (kind == 2 && idx % 4 == 2) sparkleColor else primaryColor).copy(
-                alpha = (if (kind == 2) 0.10f * pulseScale else 0.075f * pulseScale).coerceIn(0.03f, 0.16f)
+            val col = (if (spec.kind == 2 && idx % 4 == 2) sparkleColor else primaryColor).copy(
+                alpha = (if (spec.kind == 2) 0.10f * pulseScale else 0.075f * pulseScale).coerceIn(0.03f, 0.16f)
             )
             val r = baseR * pulseScale
-            when (kind) {
+            when (spec.kind) {
                 0 -> {
                     rotate(degrees = tilt, pivot = Offset(cx, cy)) {
                         drawCircle(color = col, radius = r * 0.95f, center = Offset(cx, cy))
@@ -1199,20 +1218,19 @@ private fun FurryPawBackgroundOverlay(
                 1 -> {
                     val hs = r * 0.9f
                     rotate(degrees = tilt * 0.7f, pivot = Offset(cx, cy)) {
-                        val hp = Path().apply {
-                            moveTo(cx, cy + hs * 0.9f)
-                            cubicTo(cx - hs * 1.4f, cy + hs * 0.1f, cx - hs * 1.1f, cy - hs * 1.0f, cx, cy - hs * 0.3f)
-                            cubicTo(cx + hs * 1.1f, cy - hs * 1.0f, cx + hs * 1.4f, cy + hs * 0.1f, cx, cy + hs * 0.9f)
-                            close()
-                        }
-                        drawPath(path = hp, color = col)
+                        reusableHeartPath.reset()
+                        reusableHeartPath.moveTo(cx, cy + hs * 0.9f)
+                        reusableHeartPath.cubicTo(cx - hs * 1.4f, cy + hs * 0.1f, cx - hs * 1.1f, cy - hs * 1.0f, cx, cy - hs * 0.3f)
+                        reusableHeartPath.cubicTo(cx + hs * 1.1f, cy - hs * 1.0f, cx + hs * 1.4f, cy + hs * 0.1f, cx, cy + hs * 0.9f)
+                        reusableHeartPath.close()
+                        drawPath(path = reusableHeartPath, color = col)
                     }
                 }
                 else -> {
                     val arm = r * 0.95f
                     rotate(degrees = phase * 180f + idx * 30f, pivot = Offset(cx, cy)) {
-                        drawLine(col, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                        drawLine(col, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = strokeW, cap = StrokeCap.Round)
                     }
                 }
             }

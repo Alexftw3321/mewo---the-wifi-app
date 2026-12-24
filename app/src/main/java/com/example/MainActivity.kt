@@ -165,7 +165,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 AnimatedContent(
                     targetState = showSettings,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = {
+                        fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
+                            fadeOut(androidx.compose.animation.core.tween(140))
+                    },
                     label = "main_settings_nav"
                 ) { inSettings ->
                     if (inSettings) {

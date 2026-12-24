@@ -67,6 +67,36 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val DialEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val EAR_MID_ANGLES = doubleArrayOf(-128.0, -52.0)
+private val BLUSH_SIDES = floatArrayOf(-1f, 1f)
+private val WHISKER_ANGLES = doubleArrayOf(-14.0, 0.0, 14.0, 166.0, 180.0, 194.0)
+private val GLINT_ANGLES = doubleArrayOf(-155.0, -90.0, -25.0, 28.0, 152.0)
+private val SPARK_SPOTS = arrayOf(
+    -0.37f to -0.26f,
+    0.38f to -0.22f,
+    -0.42f to 0.08f,
+    0.41f to -0.02f,
+    -0.28f to 0.35f,
+    0.22f to -0.39f
+)
+private val PAW_DOT_SPECS = arrayOf(
+    Triple(-0.085f, -0.045f, 0.025f),
+    Triple(-0.032f, -0.075f, 0.027f),
+    Triple(0.032f, -0.075f, 0.027f),
+    Triple(0.085f, -0.045f, 0.025f)
+)
+private val PAW_TICK_OFFSETS = doubleArrayOf(-4.5, 0.0, 4.5)
+private val SONAR_SCALES = floatArrayOf(1.06f, 0.94f, 0.82f)
+private val NEKO_UNIT_X = FloatArray(6) { i ->
+    val rad = Math.toRadians(-90.0 + i * 60.0)
+    val rScale = if (i % 2 == 0) 1.02f else 0.94f
+    (rScale * cos(rad)).toFloat()
+}
+private val NEKO_UNIT_Y = FloatArray(6) { i ->
+    val rad = Math.toRadians(-90.0 + i * 60.0)
+    val rScale = if (i % 2 == 0) 1.02f else 0.94f
+    (rScale * sin(rad)).toFloat()
+}
 
 @Composable
 fun ServerStatusDial(
@@ -79,13 +109,13 @@ fun ServerStatusDial(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val speedMult = uiState.animationSpeedMode.durationMultiplier
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.975f else 1f,
         animationSpec = tween(durationMillis = (200f * speedMult).roundToInt().coerceAtLeast(60), easing = DialEaseOut),
         label = "dial_press_scale"
     )
 
-    val animatedOuterProgress by animateFloatAsState(
+    val outerProgressState = animateFloatAsState(
         targetValue = uiState.outerProgress,
         animationSpec = tween(durationMillis = (700f * speedMult).roundToInt().coerceAtLeast(180), easing = DialEaseOut),
         label = "outer_progress"
@@ -96,34 +126,39 @@ fun ServerStatusDial(
     val seg3Lit = 3 in uiState.litSegments
 
     val segDuration = (160f * speedMult).roundToInt().coerceAtLeast(60)
-    val seg1Progress by animateFloatAsState(
+    val seg1ProgressState = animateFloatAsState(
         targetValue = if (seg1Lit) 1f else 0f,
         animationSpec = if (!seg1Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg1_lit"
     )
-    val seg2Progress by animateFloatAsState(
+    val seg2ProgressState = animateFloatAsState(
         targetValue = if (seg2Lit) 1f else 0f,
         animationSpec = if (!seg2Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg2_lit"
     )
-    val seg3Progress by animateFloatAsState(
+    val seg3ProgressState = animateFloatAsState(
         targetValue = if (seg3Lit) 1f else 0f,
         animationSpec = if (!seg3Lit && uiState.instantOff) snap() else tween(segDuration, easing = FastOutSlowInEasing),
         label = "seg3_lit"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "online_segment_glow")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.88f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (1100f * speedMult).roundToInt().coerceAtLeast(350), easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
-    val effectivePulse = if (uiState.onlinePulseEnabled) pulseAlpha else 1f
-    val tailWag by infiniteTransition.animateFloat(
+    val pulseAlphaState = if (uiState.onlinePulseEnabled) {
+        val pulseTransition = rememberInfiniteTransition(label = "online_segment_glow")
+        pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.88f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = (1100f * speedMult).roundToInt().coerceAtLeast(350), easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse_alpha"
+        )
+    } else null
+
+    val furryTransition = if (uiState.furryModeEnabled) {
+        rememberInfiniteTransition(label = "furry_dial_motion")
+    } else null
+    val tailWagState = furryTransition?.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -132,15 +167,25 @@ fun ServerStatusDial(
         ),
         label = "furry_tail_wag"
     )
-    val particlePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (12000f * speedMult).roundToInt().coerceAtLeast(4500), easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "furry_particle_phase"
-    )
+    val particlePhaseState = if (furryTransition != null &&
+        (uiState.visualState == ConnectionVisualState.ONLINE || uiState.visualState == ConnectionVisualState.CONNECTING)
+    ) {
+        furryTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = (12000f * speedMult).roundToInt().coerceAtLeast(4500), easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "furry_particle_phase"
+        )
+    } else null
+
+    val reusableEarPath = remember { Path() }
+    val reusableInnerEarPath = remember { Path() }
+    val reusableTailPath = remember { Path() }
+    val reusableHeartPath = remember { Path() }
+
     val burstProgress = remember { androidx.compose.animation.core.Animatable(1f) }
     var burstCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(burstCount) {
@@ -169,8 +214,9 @@ fun ServerStatusDial(
         modifier = modifier
             .size(dialSize)
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
             }
             .clip(CircleShape)
             .clickable(
@@ -191,6 +237,13 @@ fun ServerStatusDial(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val animatedOuterProgress = outerProgressState.value
+            val seg1Progress = seg1ProgressState.value
+            val seg2Progress = seg2ProgressState.value
+            val seg3Progress = seg3ProgressState.value
+            val effectivePulse = pulseAlphaState?.value ?: 1f
+            val tailWag = tailWagState?.value ?: 0f
+            val particlePhase = particlePhaseState?.value ?: 0f
             val canvasSize = size.minDimension
             val center = Offset(size.width / 2f, size.height / 2f)
             val ringScale = when {
@@ -228,7 +281,7 @@ fun ServerStatusDial(
                 val earBaseRadius = outerRadius + outerStrokeWidth * 0.28f
                 val earTipRadius = canvasSize * (if (uiState.furryModeEnabled) 0.468f else 0.486f)
 
-                listOf(-128.0, -52.0).forEach { midDeg ->
+                for (midDeg in EAR_MID_ANGLES) {
                     val startRad = Math.toRadians(midDeg - 15.0)
                     val tipRad = Math.toRadians(midDeg)
                     val endRad = Math.toRadians(midDeg + 15.0)
@@ -245,17 +298,16 @@ fun ServerStatusDial(
                         center.x + (earBaseRadius * cos(endRad)).toFloat(),
                         center.y + (earBaseRadius * sin(endRad)).toFloat()
                     )
-                    val earPath = Path().apply {
-                        moveTo(startPt.x, startPt.y)
-                        lineTo(tipPt.x, tipPt.y)
-                        lineTo(endPt.x, endPt.y)
-                    }
+                    reusableEarPath.reset()
+                    reusableEarPath.moveTo(startPt.x, startPt.y)
+                    reusableEarPath.lineTo(tipPt.x, tipPt.y)
+                    reusableEarPath.lineTo(endPt.x, endPt.y)
                     drawPath(
-                        path = earPath,
+                        path = reusableEarPath,
                         color = earStrokeColor.copy(alpha = 0.14f * earLit.coerceAtLeast(0.35f))
                     )
                     drawPath(
-                        path = earPath,
+                        path = reusableEarPath,
                         color = earStrokeColor,
                         style = Stroke(
                             width = earStrokeWidth,
@@ -276,14 +328,13 @@ fun ServerStatusDial(
                             center.x + ((earBaseRadius + outerStrokeWidth * 0.12f) * cos(Math.toRadians(midDeg + 8.5))).toFloat(),
                             center.y + ((earBaseRadius + outerStrokeWidth * 0.12f) * sin(Math.toRadians(midDeg + 8.5))).toFloat()
                         )
-                        val innerPath = Path().apply {
-                            moveTo(innerStart.x, innerStart.y)
-                            lineTo(innerTip.x, innerTip.y)
-                            lineTo(innerEnd.x, innerEnd.y)
-                            close()
-                        }
+                        reusableInnerEarPath.reset()
+                        reusableInnerEarPath.moveTo(innerStart.x, innerStart.y)
+                        reusableInnerEarPath.lineTo(innerTip.x, innerTip.y)
+                        reusableInnerEarPath.lineTo(innerEnd.x, innerEnd.y)
+                        reusableInnerEarPath.close()
                         drawPath(
-                            path = innerPath,
+                            path = reusableInnerEarPath,
                             color = activeColor.copy(alpha = (0.34f + 0.2f * earLit) * effectivePulse)
                         )
                     }
@@ -308,12 +359,11 @@ fun ServerStatusDial(
                     center.x + canvasSize * 0.455f + wagPx * 0.35f,
                     center.y + canvasSize * 0.145f - wagPx * 0.7f
                 )
-                val tailPath = Path().apply {
-                    moveTo(tailStart.x, tailStart.y)
-                    quadraticTo(tailCtrl.x, tailCtrl.y, tailTip.x, tailTip.y)
-                }
+                reusableTailPath.reset()
+                reusableTailPath.moveTo(tailStart.x, tailStart.y)
+                reusableTailPath.quadraticTo(tailCtrl.x, tailCtrl.y, tailTip.x, tailTip.y)
                 drawPath(
-                    path = tailPath,
+                    path = reusableTailPath,
                     color = tailColor,
                     style = Stroke(
                         width = (outerStrokeWidth * 0.46f).coerceAtLeast(5.dp.toPx()),
@@ -331,7 +381,7 @@ fun ServerStatusDial(
                 val blushY = center.y + canvasSize * 0.03f
                 val blushDx = canvasSize * 0.19f
                 val blushLen = canvasSize * 0.034f
-                listOf(-1f, 1f).forEach { side ->
+                for (side in BLUSH_SIDES) {
                     val bx = center.x + side * blushDx
                     drawLine(
                         color = blushColor,
@@ -374,25 +424,17 @@ fun ServerStatusDial(
                         val fade = sin((life * Math.PI).toDouble()).toFloat().coerceIn(0f, 1f)
                         val hs = heartBaseR * (0.65f + 0.55f * fade)
                         val heartColor = activeColor.copy(alpha = 0.72f * fade * effectivePulse)
-                        val heartPath = Path().apply {
-                            moveTo(hx, hy + hs * 0.9f)
-                            cubicTo(hx - hs * 1.4f, hy + hs * 0.1f, hx - hs * 1.1f, hy - hs * 1.0f, hx, hy - hs * 0.3f)
-                            cubicTo(hx + hs * 1.1f, hy - hs * 1.0f, hx + hs * 1.4f, hy + hs * 0.1f, hx, hy + hs * 0.9f)
-                            close()
-                        }
-                        drawPath(path = heartPath, color = heartColor)
+                        reusableHeartPath.reset()
+                        reusableHeartPath.moveTo(hx, hy + hs * 0.9f)
+                        reusableHeartPath.cubicTo(hx - hs * 1.4f, hy + hs * 0.1f, hx - hs * 1.1f, hy - hs * 1.0f, hx, hy - hs * 0.3f)
+                        reusableHeartPath.cubicTo(hx + hs * 1.1f, hy - hs * 1.0f, hx + hs * 1.4f, hy + hs * 0.1f, hx, hy + hs * 0.9f)
+                        reusableHeartPath.close()
+                        drawPath(path = reusableHeartPath, color = heartColor)
                     }
 
                     // Layer 3: Twinkling 4-point sparkles popping at varied spots
-                    val sparkSpots = listOf(
-                        -0.37f to -0.26f,
-                        0.38f to -0.22f,
-                        -0.42f to 0.08f,
-                        0.41f to -0.02f,
-                        -0.28f to 0.35f,
-                        0.22f to -0.39f
-                    )
-                    sparkSpots.forEachIndexed { idx, (xf, yf) ->
+                    for (idx in SPARK_SPOTS.indices) {
+                        val (xf, yf) = SPARK_SPOTS[idx]
                         val localT = ((particlePhase / (Math.PI * 2.0).toFloat()) * 3f + idx * 0.19f) % 1f
                         val twinkle = sin((localT * Math.PI).toDouble()).toFloat().coerceIn(0f, 1f)
                         if (twinkle > 0.06f) {
@@ -427,13 +469,12 @@ fun ServerStatusDial(
                             0 -> {
                                 // Mini heart
                                 val hs = burstR * (1f - t * 0.3f)
-                                val hp = Path().apply {
-                                    moveTo(bx, by + hs * 0.9f)
-                                    cubicTo(bx - hs * 1.4f, by + hs * 0.1f, bx - hs * 1.1f, by - hs * 1.0f, bx, by - hs * 0.3f)
-                                    cubicTo(bx + hs * 1.1f, by - hs * 1.0f, bx + hs * 1.4f, by + hs * 0.1f, bx, by + hs * 0.9f)
-                                    close()
-                                }
-                                drawPath(hp, color = col)
+                                reusableHeartPath.reset()
+                                reusableHeartPath.moveTo(bx, by + hs * 0.9f)
+                                reusableHeartPath.cubicTo(bx - hs * 1.4f, by + hs * 0.1f, bx - hs * 1.1f, by - hs * 1.0f, bx, by - hs * 0.3f)
+                                reusableHeartPath.cubicTo(bx + hs * 1.1f, by - hs * 1.0f, bx + hs * 1.4f, by + hs * 0.1f, bx, by + hs * 0.9f)
+                                reusableHeartPath.close()
+                                drawPath(reusableHeartPath, color = col)
                             }
                             1 -> {
                                 // 4-point star
@@ -459,7 +500,7 @@ fun ServerStatusDial(
                 val whiskerWidth = (outerStrokeWidth * 0.24f).coerceAtLeast(2.dp.toPx())
                 val innerEdgeR = outerRadius + outerStrokeWidth * 0.45f
                 val outerEdgeR = (outerRadius + outerStrokeWidth * 1.05f).coerceAtMost(canvasSize * 0.49f)
-                listOf(-14.0, 0.0, 14.0, 166.0, 180.0, 194.0).forEach { deg ->
+                for (deg in WHISKER_ANGLES) {
                     val rad = Math.toRadians(deg)
                     drawLine(
                         color = whiskerColor.copy(alpha = 0.85f),
@@ -500,11 +541,11 @@ fun ServerStatusDial(
             if (uiState.dialStarlightAuraEnabled && animatedOuterProgress > 0.1f) {
                 val glintR = (outerRadius + outerStrokeWidth * 0.9f).coerceAtMost(canvasSize * 0.485f)
                 val starSize = (canvasSize * 0.022f)
-                listOf(-155.0, -90.0, -25.0, 28.0, 152.0).forEach { deg ->
+                val glintColor = activeColor.copy(alpha = 0.72f * effectivePulse)
+                for (deg in GLINT_ANGLES) {
                     val rad = Math.toRadians(deg)
                     val sx = center.x + (glintR * cos(rad)).toFloat()
                     val sy = center.y + (glintR * sin(rad)).toFloat()
-                    val glintColor = activeColor.copy(alpha = 0.72f * effectivePulse)
                     drawLine(
                         color = glintColor,
                         start = Offset(sx - starSize, sy),
@@ -552,13 +593,7 @@ fun ServerStatusDial(
                     topLeft = Offset(center.x - canvasSize * 0.07f, padCenterY - canvasSize * 0.05f),
                     size = Size(canvasSize * 0.14f, canvasSize * 0.11f)
                 )
-                val pawDotSpecs = listOf(
-                    Triple(-0.085f, -0.045f, 0.025f),
-                    Triple(-0.032f, -0.075f, 0.027f),
-                    Triple(0.032f, -0.075f, 0.027f),
-                    Triple(0.085f, -0.045f, 0.025f)
-                )
-                pawDotSpecs.forEach { (dxF, dyF, rF) ->
+                for ((dxF, dyF, rF) in PAW_DOT_SPECS) {
                     drawCircle(
                         color = pawColor,
                         radius = canvasSize * rF,
@@ -771,7 +806,7 @@ fun ServerStatusDial(
                         if (i % 4 == 0) {
                             val pawColor = if (lit) activeColor else trackColor
                             val pawR = outerRadius + outerStrokeWidth * 0.72f
-                            listOf(-4.5, 0.0, 4.5).forEach { offsetDeg ->
+                            for (offsetDeg in PAW_TICK_OFFSETS) {
                                 val padRad = Math.toRadians(deg + offsetDeg)
                                 val padRadius = if (offsetDeg == 0.0) outerStrokeWidth * 0.16f else outerStrokeWidth * 0.12f
                                 drawCircle(
@@ -839,18 +874,17 @@ fun ServerStatusDial(
                         style = Stroke(width = outerStrokeWidth * 0.28f)
                     )
                     val nodeCount = 6
-                    val pts = (0 until nodeCount).map { i ->
-                        val rad = Math.toRadians(-90.0 + i * (360.0 / nodeCount))
-                        val rScale = if (i % 2 == 0) 1.02f else 0.94f
-                        Offset(
-                            center.x + (outerRadius * rScale * cos(rad)).toFloat(),
-                            center.y + (outerRadius * rScale * sin(rad)).toFloat()
-                        )
-                    }
                     for (i in 0 until nodeCount) {
+                        val next = (i + 1) % nodeCount
                         val lit = (i.toFloat() / nodeCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
-                        val startPt = pts[i]
-                        val endPt = pts[(i + 1) % nodeCount]
+                        val startPt = Offset(
+                            center.x + outerRadius * NEKO_UNIT_X[i],
+                            center.y + outerRadius * NEKO_UNIT_Y[i]
+                        )
+                        val endPt = Offset(
+                            center.x + outerRadius * NEKO_UNIT_X[next],
+                            center.y + outerRadius * NEKO_UNIT_Y[next]
+                        )
                         if (lit) {
                             drawLine(
                                 color = activeColor.copy(alpha = 0.24f * effectivePulse),
@@ -868,8 +902,12 @@ fun ServerStatusDial(
                             cap = StrokeCap.Round
                         )
                     }
-                    pts.forEachIndexed { i, pt ->
+                    for (i in 0 until nodeCount) {
                         val lit = (i.toFloat() / nodeCount.toFloat()) < animatedOuterProgress && outerSweep > 0.1f
+                        val pt = Offset(
+                            center.x + outerRadius * NEKO_UNIT_X[i],
+                            center.y + outerRadius * NEKO_UNIT_Y[i]
+                        )
                         if (lit) {
                             drawCircle(
                                 color = activeColor.copy(alpha = 0.28f * effectivePulse),
@@ -916,8 +954,8 @@ fun ServerStatusDial(
                 }
 
                 DialRingStyle.SONAR_RIPPLE -> {
-                    listOf(1.06f, 0.94f, 0.82f).forEachIndexed { idx, scale ->
-                        val r = outerRadius * scale
+                    for (idx in SONAR_SCALES.indices) {
+                        val r = outerRadius * SONAR_SCALES[idx]
                         drawCircle(
                             color = trackColor.copy(alpha = 0.7f - idx * 0.18f),
                             radius = r,
@@ -1027,12 +1065,6 @@ fun ServerStatusDial(
             val innerTopLeft = Offset(center.x - innerRadius, center.y - innerRadius)
             val innerArcSize = Size(innerRadius * 2f, innerRadius * 2f)
 
-            val segmentSpecs = listOf(
-                Triple(-133f, 24f, seg1Progress),
-                Triple(-101f, 22f, seg2Progress),
-                Triple(-71f, 24f, seg3Progress)
-            )
-
             val arcGlowAlpha = when (uiState.dialRingStyle) {
                 DialRingStyle.CLASSIC -> 0.25f
                 DialRingStyle.SLIM -> 0.10f
@@ -1051,7 +1083,20 @@ fun ServerStatusDial(
                 DialRingStyle.SOLAR_FLARE -> 0.34f
             }
 
-            segmentSpecs.forEach { (startAngle, sweepAngle, litProgress) ->
+            val glowStroke = Stroke(width = innerStrokeWidth * 1.95f, cap = StrokeCap.Round)
+            val baseStroke = Stroke(width = innerStrokeWidth, cap = StrokeCap.Round)
+            for (segIdx in 0..2) {
+                val startAngle = when (segIdx) {
+                    0 -> -133f
+                    1 -> -101f
+                    else -> -71f
+                }
+                val sweepAngle = if (segIdx == 1) 22f else 24f
+                val litProgress = when (segIdx) {
+                    0 -> seg1Progress
+                    1 -> seg2Progress
+                    else -> seg3Progress
+                }
                 val clampedLit = litProgress.coerceIn(0f, 1f)
 
                 if (clampedLit > 0.01f) {
@@ -1062,7 +1107,7 @@ fun ServerStatusDial(
                         useCenter = false,
                         topLeft = innerTopLeft,
                         size = innerArcSize,
-                        style = Stroke(width = innerStrokeWidth * 1.95f, cap = StrokeCap.Round)
+                        style = glowStroke
                     )
                 }
 
@@ -1076,7 +1121,7 @@ fun ServerStatusDial(
                     useCenter = false,
                     topLeft = innerTopLeft,
                     size = innerArcSize,
-                    style = Stroke(width = innerStrokeWidth, cap = StrokeCap.Round)
+                    style = baseStroke
                 )
             }
         }

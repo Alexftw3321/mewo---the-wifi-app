@@ -88,17 +88,6 @@ fun AppearanceDialStyleCard(
     } ?: selectedDialRingStyle
     val isTestingAnyPreview = previewDialRingStyle != null || hasLockedEffectsPreview
 
-    val infiniteTransition = rememberInfiniteTransition(label = "preview_dial_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.84f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "preview_pulse_alpha"
-    )
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -201,8 +190,7 @@ fun AppearanceDialStyleCard(
                         dialStarlightAuraEnabled = dialStarlightAuraEnabled,
                         dialKittyHaloEnabled = dialKittyHaloEnabled,
                         dialPawWatermarkEnabled = dialPawWatermarkEnabled,
-                        signalLines = previewSignalLines,
-                        pulseAlpha = pulseAlpha
+                        signalLines = previewSignalLines
                     )
                 }
             }
@@ -406,6 +394,28 @@ fun AppearanceDialStyleCard(
     }
 }
 
+private val PREVIEW_EAR_ANGLES = doubleArrayOf(-128.0, -52.0)
+private val PREVIEW_WHISKER_ANGLES = doubleArrayOf(-14.0, 0.0, 14.0, 166.0, 180.0, 194.0)
+private val PREVIEW_GLINT_ANGLES = doubleArrayOf(-155.0, -90.0, -25.0, 28.0, 152.0)
+private val PREVIEW_PAW_DOTS = arrayOf(
+    -0.085f to -0.045f,
+    -0.032f to -0.075f,
+    0.032f to -0.075f,
+    0.085f to -0.045f
+)
+private val PREVIEW_SONAR_SCALES = floatArrayOf(1.06f, 0.94f, 0.82f)
+private val PREVIEW_MINI_SONAR_SCALES = floatArrayOf(1.1f, 0.84f, 0.58f)
+private val PREVIEW_NEKO_UNIT_X = FloatArray(6) { i ->
+    val rad = Math.toRadians(-90.0 + i * 60.0)
+    val rScale = if (i % 2 == 0) 1.02f else 0.94f
+    (rScale * cos(rad)).toFloat()
+}
+private val PREVIEW_NEKO_UNIT_Y = FloatArray(6) { i ->
+    val rad = Math.toRadians(-90.0 + i * 60.0)
+    val rScale = if (i % 2 == 0) 1.02f else 0.94f
+    (rScale * sin(rad)).toFloat()
+}
+
 @Composable
 private fun MiniDialPreview(
     dialRingStyle: DialRingStyle,
@@ -416,9 +426,19 @@ private fun MiniDialPreview(
     dialStarlightAuraEnabled: Boolean,
     dialKittyHaloEnabled: Boolean,
     dialPawWatermarkEnabled: Boolean,
-    signalLines: Int,
-    pulseAlpha: Float
+    signalLines: Int
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "preview_dial_pulse")
+    val pulseAlphaState = infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.84f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "preview_pulse_alpha"
+    )
+    val reusableEarPath = remember { Path() }
     Box(
         modifier = Modifier
             .size(124.dp)
@@ -426,6 +446,7 @@ private fun MiniDialPreview(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val pulseAlpha = pulseAlphaState.value
             val canvasSize = size.minDimension
             val center = Offset(size.width / 2f, size.height / 2f)
             val ringScale = if (catEarsEnabled || dialKittyHaloEnabled) 0.87f else 1f
@@ -455,27 +476,26 @@ private fun MiniDialPreview(
                 val earStrokeWidth = (outerStroke * 0.42f).coerceAtLeast(2.dp.toPx())
                 val earBaseRadius = outerRadius + outerStroke * 0.28f
                 val earTipRadius = canvasSize * 0.486f
-                listOf(-128.0, -52.0).forEach { midDeg ->
+                for (midDeg in PREVIEW_EAR_ANGLES) {
                     val startRad = Math.toRadians(midDeg - 15.0)
                     val tipRad = Math.toRadians(midDeg)
                     val endRad = Math.toRadians(midDeg + 15.0)
-                    val earPath = Path().apply {
-                        moveTo(
-                            center.x + (earBaseRadius * cos(startRad)).toFloat(),
-                            center.y + (earBaseRadius * sin(startRad)).toFloat()
-                        )
-                        lineTo(
-                            center.x + (earTipRadius * cos(tipRad)).toFloat(),
-                            center.y + (earTipRadius * sin(tipRad)).toFloat()
-                        )
-                        lineTo(
-                            center.x + (earBaseRadius * cos(endRad)).toFloat(),
-                            center.y + (earBaseRadius * sin(endRad)).toFloat()
-                        )
-                    }
-                    drawPath(path = earPath, color = accentColor.copy(alpha = 0.14f))
+                    reusableEarPath.reset()
+                    reusableEarPath.moveTo(
+                        center.x + (earBaseRadius * cos(startRad)).toFloat(),
+                        center.y + (earBaseRadius * sin(startRad)).toFloat()
+                    )
+                    reusableEarPath.lineTo(
+                        center.x + (earTipRadius * cos(tipRad)).toFloat(),
+                        center.y + (earTipRadius * sin(tipRad)).toFloat()
+                    )
+                    reusableEarPath.lineTo(
+                        center.x + (earBaseRadius * cos(endRad)).toFloat(),
+                        center.y + (earBaseRadius * sin(endRad)).toFloat()
+                    )
+                    drawPath(path = reusableEarPath, color = accentColor.copy(alpha = 0.14f))
                     drawPath(
-                        path = earPath,
+                        path = reusableEarPath,
                         color = accentColor,
                         style = Stroke(
                             width = earStrokeWidth,
@@ -490,7 +510,7 @@ private fun MiniDialPreview(
                 val whiskerW = (outerStroke * 0.24f).coerceAtLeast(1.5.dp.toPx())
                 val r0 = outerRadius + outerStroke * 0.45f
                 val r1 = (outerRadius + outerStroke * 1.05f).coerceAtMost(canvasSize * 0.49f)
-                listOf(-14.0, 0.0, 14.0, 166.0, 180.0, 194.0).forEach { deg ->
+                for (deg in PREVIEW_WHISKER_ANGLES) {
                     val rad = Math.toRadians(deg)
                     drawLine(
                         color = accentColor.copy(alpha = 0.85f),
@@ -523,7 +543,7 @@ private fun MiniDialPreview(
             if (dialStarlightAuraEnabled) {
                 val glintR = (outerRadius + outerStroke * 0.9f).coerceAtMost(canvasSize * 0.485f)
                 val starSize = canvasSize * 0.025f
-                listOf(-155.0, -90.0, -25.0, 28.0, 152.0).forEach { deg ->
+                for (deg in PREVIEW_GLINT_ANGLES) {
                     val rad = Math.toRadians(deg)
                     val sx = center.x + (glintR * cos(rad)).toFloat()
                     val sy = center.y + (glintR * sin(rad)).toFloat()
@@ -553,8 +573,7 @@ private fun MiniDialPreview(
                     topLeft = Offset(center.x - canvasSize * 0.07f, padY - canvasSize * 0.05f),
                     size = Size(canvasSize * 0.14f, canvasSize * 0.11f)
                 )
-                listOf(-0.085f to -0.045f, -0.032f to -0.075f, 0.032f to -0.075f, 0.085f to -0.045f)
-                    .forEach { (dxF, dyF) ->
+                for ((dxF, dyF) in PREVIEW_PAW_DOTS) {
                         drawCircle(
                             color = pawColor,
                             radius = canvasSize * 0.025f,
@@ -747,35 +766,39 @@ private fun MiniDialPreview(
                         style = Stroke(width = outerStroke * 0.28f)
                     )
                     val nodeCount = 6
-                    val pts = (0 until nodeCount).map { i ->
-                        val rad = Math.toRadians(-90.0 + i * (360.0 / nodeCount))
-                        val rScale = if (i % 2 == 0) 1.02f else 0.94f
-                        Offset(
-                            center.x + (outerRadius * rScale * cos(rad)).toFloat(),
-                            center.y + (outerRadius * rScale * sin(rad)).toFloat()
-                        )
-                    }
                     for (i in 0 until nodeCount) {
+                        val next = (i + 1) % nodeCount
+                        val startPt = Offset(
+                            center.x + outerRadius * PREVIEW_NEKO_UNIT_X[i],
+                            center.y + outerRadius * PREVIEW_NEKO_UNIT_Y[i]
+                        )
+                        val endPt = Offset(
+                            center.x + outerRadius * PREVIEW_NEKO_UNIT_X[next],
+                            center.y + outerRadius * PREVIEW_NEKO_UNIT_Y[next]
+                        )
                         drawLine(
                             color = accentColor.copy(alpha = 0.22f * pulseAlpha),
-                            start = pts[i],
-                            end = pts[(i + 1) % nodeCount],
+                            start = startPt,
+                            end = endPt,
                             strokeWidth = outerStroke * 0.95f,
                             cap = StrokeCap.Round
                         )
                         drawLine(
                             color = accentColor,
-                            start = pts[i],
-                            end = pts[(i + 1) % nodeCount],
+                            start = startPt,
+                            end = endPt,
                             strokeWidth = outerStroke * 0.42f,
                             cap = StrokeCap.Round
                         )
                     }
-                    pts.forEach { pt ->
+                    for (i in 0 until nodeCount) {
                         drawCircle(
                             color = accentColor,
                             radius = outerStroke * 0.36f,
-                            center = pt
+                            center = Offset(
+                                center.x + outerRadius * PREVIEW_NEKO_UNIT_X[i],
+                                center.y + outerRadius * PREVIEW_NEKO_UNIT_Y[i]
+                            )
                         )
                     }
                 }
@@ -808,8 +831,8 @@ private fun MiniDialPreview(
                 }
 
                 DialRingStyle.SONAR_RIPPLE -> {
-                    listOf(1.06f, 0.94f, 0.82f).forEachIndexed { idx, scale ->
-                        val r = outerRadius * scale
+                    for (idx in PREVIEW_SONAR_SCALES.indices) {
+                        val r = outerRadius * PREVIEW_SONAR_SCALES[idx]
                         drawCircle(
                             color = accentColor.copy(alpha = (0.95f - idx * 0.28f) * pulseAlpha),
                             radius = r,
@@ -913,13 +936,16 @@ private fun MiniDialPreview(
                 DialRingStyle.SOLAR_FLARE -> 0.34f
             }
 
-            val segments = listOf(
-                Triple(-133f, 24f, 1),
-                Triple(-101f, 22f, 2),
-                Triple(-71f, 24f, 3)
-            )
-            segments.forEach { (startAngle, sweepAngle, index) ->
-                val lit = index <= signalLines
+            val glowStroke = Stroke(width = innerStroke * 1.95f, cap = StrokeCap.Round)
+            val baseStroke = Stroke(width = innerStroke, cap = StrokeCap.Round)
+            for (segIdx in 1..3) {
+                val startAngle = when (segIdx) {
+                    1 -> -133f
+                    2 -> -101f
+                    else -> -71f
+                }
+                val sweepAngle = if (segIdx == 2) 22f else 24f
+                val lit = segIdx <= signalLines
                 if (lit) {
                     drawArc(
                         color = accentColor.copy(alpha = arcGlowAlpha * pulseAlpha),
@@ -928,7 +954,7 @@ private fun MiniDialPreview(
                         useCenter = false,
                         topLeft = innerTopLeft,
                         size = innerArcSize,
-                        style = Stroke(width = innerStroke * 1.95f, cap = StrokeCap.Round)
+                        style = glowStroke
                     )
                 }
                 drawArc(
@@ -939,7 +965,7 @@ private fun MiniDialPreview(
                     useCenter = false,
                     topLeft = innerTopLeft,
                     size = innerArcSize,
-                    style = Stroke(width = innerStroke, cap = StrokeCap.Round)
+                    style = baseStroke
                 )
             }
         }
@@ -1156,10 +1182,10 @@ private fun MiniStyleSwatch(
             }
 
             DialRingStyle.SONAR_RIPPLE -> {
-                listOf(1.1f, 0.84f, 0.58f).forEachIndexed { idx, scale ->
+                for (idx in PREVIEW_MINI_SONAR_SCALES.indices) {
                     drawCircle(
                         color = accentColor.copy(alpha = 1f - idx * 0.25f),
-                        radius = radius * scale,
+                        radius = radius * PREVIEW_MINI_SONAR_SCALES[idx],
                         style = Stroke(width = stroke * (if (idx == 0) 0.7f else 0.45f))
                     )
                 }

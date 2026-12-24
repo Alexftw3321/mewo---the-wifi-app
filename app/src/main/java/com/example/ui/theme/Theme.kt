@@ -97,29 +97,31 @@ fun ServerStatusTheme(
         )
     }
 
-    val colorScheme = darkColorScheme(
-        primary = primary,
-        onPrimary = PureBlack,
-        primaryContainer = primary,
-        onPrimaryContainer = PureBlack,
-        secondary = primary,
-        onSecondary = PureBlack,
-        secondaryContainer = track,
-        onSecondaryContainer = primary,
-        tertiary = mutedText,
-        onTertiary = PureWhite,
-        background = background,
-        onBackground = primary,
-        surface = surface,
-        onSurface = PureWhite,
-        surfaceVariant = track,
-        onSurfaceVariant = mutedText,
-        surfaceContainer = surface,
-        surfaceContainerLow = background,
-        surfaceContainerHigh = track,
-        outline = outline,
-        outlineVariant = track
-    )
+    val colorScheme = remember(primary, background, surface, track, outline, mutedText) {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = PureBlack,
+            primaryContainer = primary,
+            onPrimaryContainer = PureBlack,
+            secondary = primary,
+            onSecondary = PureBlack,
+            secondaryContainer = track,
+            onSecondaryContainer = primary,
+            tertiary = mutedText,
+            onTertiary = PureWhite,
+            background = background,
+            onBackground = primary,
+            surface = surface,
+            onSurface = PureWhite,
+            surfaceVariant = track,
+            onSurfaceVariant = mutedText,
+            surfaceContainer = surface,
+            surfaceContainerLow = background,
+            surfaceContainerHigh = track,
+            outline = outline,
+            outlineVariant = track
+        )
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,

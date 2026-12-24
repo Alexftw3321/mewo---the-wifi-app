@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -93,16 +94,18 @@ fun ControllerPairingDialog(
         ?: controllerSnapshot.primaryController?.name
         ?: "Gamepad"
 
-    val pulseTransition = rememberInfiniteTransition(label = "pair_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pair_alpha"
-    )
+    val pulseAlphaState = if (!pairedOrConnected) {
+        val pulseTransition = rememberInfiniteTransition(label = "pair_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pair_alpha"
+        )
+    } else null
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -160,7 +163,7 @@ fun ControllerPairingDialog(
                 color = if (pairedOrConnected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                 }
             )
         ) {
@@ -196,7 +199,7 @@ fun ControllerPairingDialog(
                         color = if (pairedOrConnected) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.outline.copy(alpha = pulseAlpha)
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
                         }
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -217,8 +220,9 @@ fun ControllerPairingDialog(
                             Box(
                                 modifier = Modifier
                                     .size(10.dp)
+                                    .graphicsLayer { alpha = pulseAlphaState?.value ?: 1f }
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha))
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                         Text(
